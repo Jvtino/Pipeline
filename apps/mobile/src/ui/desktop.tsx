@@ -5,13 +5,25 @@
 // card surface, the 48px role row. Measurements come straight from
 // index.html's stylesheet (noted per component) rather than being re-invented,
 // because "resembles the desktop" is the requirement — not "is inspired by".
-import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { useState, type ReactNode } from "react";
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type StyleProp,
+  type TextInputProps,
+  type TextStyle,
+  type ViewStyle,
+} from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import type { Board, Status } from "@pipeline/contracts";
 import { LogoMark } from "./logo";
 import { StatusDot } from "./components";
-import { color, radius, space, statusColor, text } from "./theme";
+// the tile list itself is pure (and unit-tested) — this file only dresses it
+import { statTiles } from "../lib/board";
+import { color, radius, space, statusColor } from "./theme";
 
 /* ---------------------------------------------------------------------------
    BRAND HEADER — desktop `header.top`: 42px logo, 19px/700 title with a -0.2
@@ -24,7 +36,7 @@ export function BrandHeader({ chipLabel, onChipPress }: { chipLabel: string; onC
       <View style={styles.logoShadow}>
         <LogoMark size={38} />
       </View>
-      <View style={{ flex: 1, minWidth: 0 }}>
+      <View style={{ flex: 1 }}>
         <Text style={styles.brandTitle}>Pipeline</Text>
         {/* the desktop's own shorter phrasing (its window title) — the full
             "straight from your inbox" line doesn't fit beside the sync chip */}
@@ -40,7 +52,12 @@ export function BrandHeader({ chipLabel, onChipPress }: { chipLabel: string; onC
         hitSlop={8}
         style={({ pressed }) => [styles.chip, pressed && { borderColor: color.blue }]}
       >
-        <View style={styles.chipDot} />
+        {/* the desktop's glow is a CSS box-shadow; RN's shadow* props are
+            iOS-only, so the halo is drawn as a translucent ring that renders
+            on both platforms */}
+        <View style={styles.chipHalo}>
+          <View style={styles.chipDot} />
+        </View>
         <Text style={styles.chipText} numberOfLines={1}>
           {chipLabel}
         </Text>
@@ -55,23 +72,10 @@ export function BrandHeader({ chipLabel, onChipPress }: { chipLabel: string; onC
    border and glow. The desktop drops to 2 columns under 760px; a phone gets 3,
    so all six stay visible without pushing the board off-screen.
    ------------------------------------------------------------------------- */
-export interface StatTile {
-  key: Status | "all";
-  n: number;
-  label: string;
-}
-
-/** Desktop's tile order and labels (renderStats in index.html). */
-export function statTiles(counts: Board["counts"]): StatTile[] {
-  return [
-    { key: "all", n: counts.total, label: "Total" },
-    { key: "applied", n: counts.applied, label: "Active" },
-    { key: "interview", n: counts.interview, label: "Interview" },
-    { key: "offer", n: counts.offer, label: "Offers" },
-    { key: "rejected", n: counts.rejected, label: "Rejected" },
-    { key: "cancelled", n: counts.cancelled, label: "Cancelled" },
-  ];
-}
+const STAT_GAP = space.sm;
+/** Below this the third column can't hold "Cancelled" — the desktop makes the
+ *  same call at its own breakpoints (6 → 3 columns ≤980px → 2 ≤760px). */
+const STAT_MIN_TILE = 104;
 
 export function StatGrid({
   counts,
@@ -82,8 +86,15 @@ export function StatGrid({
   active: Status | null;
   onPick: (status: Status | null) => void;
 }) {
+  // Column count is measured, not inferred from flex. A percentage width is
+  // ignored once flexBasis is set, and a minWidth+flexGrow row will happily fit
+  // four tiles on a large phone and two on a small one — neither is the
+  // desktop's grid. Measuring gives exactly the intended columns everywhere.
+  const [width, setWidth] = useState(0);
+  const cols = width && width < STAT_MIN_TILE * 3 + STAT_GAP * 2 ? 2 : 3;
+  const tileWidth = width ? (width - STAT_GAP * (cols - 1)) / cols : undefined;
   return (
-    <View style={styles.statGrid}>
+    <View style={styles.statGrid} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
       {statTiles(counts).map((t) => {
         const isActive = t.key === "all" ? active === null : active === t.key;
         return (
@@ -93,7 +104,14 @@ export function StatGrid({
             accessibilityRole="button"
             accessibilityLabel={`${t.label}, ${t.n}`}
             accessibilityState={{ selected: isActive }}
-            style={({ pressed }) => [styles.stat, isActive && styles.statActive, pressed && { opacity: 0.75 }]}
+            style={({ pressed }) => [
+              styles.stat,
+              // until the first layout lands, one per row rather than a flash of
+              // mis-sized tiles
+              tileWidth ? { width: tileWidth } : { width: "100%" },
+              isActive && styles.statActive,
+              pressed && { opacity: 0.75 },
+            ]}
           >
             <Text style={[styles.statN, { color: t.key === "all" ? color.text : statusColor[t.key as Status] }]}>{t.n}</Text>
             <View style={styles.statLabelRow}>
@@ -161,6 +179,8 @@ export function InlineTimeline({
   statusLabel,
   onOpenDetail,
 }: {
+  /** Empty while the fetch is in flight — the caller must not substitute a
+   *  placeholder event, or the well shows invented history as fact. */
   events: TimelineEvent[];
   loading?: boolean;
   formatDate: (iso: string) => string;
@@ -169,8 +189,8 @@ export function InlineTimeline({
 }) {
   return (
     <View style={styles.timeline}>
-      {loading && !events.length ? (
-        <Text style={styles.tlLoading}>Loading history…</Text>
+      {!events.length ? (
+        <Text style={styles.tlLoading}>{loading ? "Loading history…" : "No history recorded yet."}</Text>
       ) : (
         <View style={styles.tl}>
           {/* the rail: desktop draws it as a fading 2px line behind the nodes */}
@@ -187,7 +207,13 @@ export function InlineTimeline({
           ))}
         </View>
       )}
-      <Pressable onPress={onOpenDetail} accessibilityRole="button" accessibilityLabel="Open full details" hitSlop={8}>
+      <Pressable
+        onPress={onOpenDetail}
+        accessibilityRole="button"
+        accessibilityLabel="Open full details"
+        hitSlop={8}
+        style={styles.tlOpenHit}
+      >
         <Text style={styles.tlOpen}>Open full details ›</Text>
       </Pressable>
     </View>
@@ -243,6 +269,83 @@ export function AcctRow({ children, style }: { children: ReactNode; style?: Styl
   return <View style={[styles.acctRow, style]}>{children}</View>;
 }
 
+/* ---------------------------------------------------------------------------
+   FIELDS — desktop `.field` and `.search`: panel-coloured input on a hairline
+   border, and a focus state that both recolours the border and lays a soft blue
+   ring around it. That focus ring is the desktop's most-repeated affordance;
+   without it typing on the phone feels like a different product.
+   ------------------------------------------------------------------------- */
+
+/** Desktop `.field` — uppercase 11px/800 label over a 13.5px input. */
+export function Field({
+  label,
+  style,
+  ...props
+}: TextInputProps & { label?: string; style?: StyleProp<TextStyle> }) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <View style={{ gap: 5 }}>
+      {label ? <Text style={styles.fieldLabel}>{label}</Text> : null}
+      <TextInput
+        placeholderTextColor={color.textFaint}
+        accessibilityLabel={props.accessibilityLabel ?? label}
+        {...props}
+        onFocus={(e) => {
+          setFocused(true);
+          props.onFocus?.(e);
+        }}
+        onBlur={(e) => {
+          setFocused(false);
+          props.onBlur?.(e);
+        }}
+        style={[styles.fieldInput, focused && styles.fieldFocus, style]}
+      />
+    </View>
+  );
+}
+
+/** Desktop `.search` — 11px radius, a leading magnifier, and the same blue ring. */
+export function SearchField({
+  value,
+  onChangeText,
+  placeholder,
+}: {
+  value: string;
+  onChangeText: (v: string) => void;
+  placeholder: string;
+}) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <View>
+      <Text style={styles.searchGlyph} accessibilityElementsHidden importantForAccessibility="no">
+        ⌕
+      </Text>
+      <TextInput
+        style={[styles.searchInput, focused && styles.fieldFocus]}
+        placeholder={placeholder}
+        placeholderTextColor={color.textFaint}
+        value={value}
+        onChangeText={onChangeText}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        autoCapitalize="none"
+        accessibilityLabel={placeholder}
+      />
+      {value ? (
+        <Pressable
+          onPress={() => onChangeText("")}
+          accessibilityRole="button"
+          accessibilityLabel="Clear search"
+          hitSlop={10}
+          style={styles.searchClear}
+        >
+          <Text style={{ color: color.textDim, fontSize: 16 }}>✕</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   brandRow: { flexDirection: "row", alignItems: "center", gap: space.md },
   logoShadow: {
@@ -267,25 +370,20 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255,255,255,0.03)",
     maxWidth: 118,
   },
-  chipDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: color.blue2,
-    shadowColor: color.blue2,
-    shadowOpacity: 0.9,
-    shadowRadius: 5,
-    shadowOffset: { width: 0, height: 0 },
+  chipHalo: {
+    width: 13,
+    height: 13,
+    borderRadius: 6.5,
+    backgroundColor: "rgba(79,156,255,0.28)",
+    alignItems: "center",
+    justifyContent: "center",
   },
+  chipDot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: color.blue2 },
   chipText: { color: color.textDim, fontSize: 12.5, fontWeight: "600", flexShrink: 1 },
 
-  statGrid: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  statGrid: { flexDirection: "row", flexWrap: "wrap", gap: STAT_GAP },
   stat: {
-    // three per row, with the two gaps shared out
-    width: `${100 / 3}%`,
-    flexGrow: 1,
-    flexBasis: 0,
-    minWidth: 96,
+    // width comes from the measured column count (see StatGrid)
     borderWidth: 1,
     borderColor: color.border,
     borderRadius: 14,
@@ -307,12 +405,16 @@ const styles = StyleSheet.create({
 
   card: {
     borderWidth: 1,
-    borderColor: color.border,
+    // The desktop's `.card` uses `--border` and reveals `--border-2` on hover.
+    // A touchscreen has no hover, and at this size the fainter hairline drops
+    // under the 3:1 a component boundary needs — so the phone starts where the
+    // desktop's hover ends.
+    borderColor: color.border2,
     borderRadius: radius.md,
     overflow: "hidden",
     backgroundColor: "transparent",
   },
-  cardPinned: { borderColor: "rgba(47,129,247,0.32)" },
+  cardPinned: { borderColor: "rgba(47,129,247,0.42)" },
 
   chev: { color: color.textFaint, fontSize: 18, lineHeight: 20 },
 
@@ -339,15 +441,20 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     gap: 4,
   },
-  tlLoading: { color: color.textFaint, fontSize: 12, paddingVertical: 6 },
-  tl: { position: "relative", paddingLeft: 20 },
-  tlRail: { position: "absolute", left: 5, top: 10, bottom: 10, width: 2, backgroundColor: color.border2 },
+  tlLoading: { color: color.textDim, fontSize: 12, paddingVertical: 6 },
+  tl: { paddingLeft: 20 },
+  // the rail reads as structure, so it needs the 3:1 non-text contrast the
+  // desktop gets for free from a bigger, brighter screen
+  tlRail: { position: "absolute", left: 5, top: 10, bottom: 10, width: 2, backgroundColor: "rgba(255,255,255,0.22)" },
   ev: { paddingVertical: 7 },
   evNode: { position: "absolute", left: -19, top: 11, width: 10, height: 10, borderRadius: 5, borderWidth: 2, borderColor: color.bg },
   evSub: { color: color.text, fontSize: 13, fontWeight: "600" },
   evFrom: { color: color.textDim, fontSize: 13, fontWeight: "500" },
-  evMeta: { color: color.textFaint, fontSize: 11, marginTop: 3 },
-  tlOpen: { color: color.blue2, fontSize: 12, fontWeight: "700", paddingVertical: 6 },
+  // textFaint at 11px measures 4.0:1 on this well — under AA. textDim clears it.
+  evMeta: { color: color.textDim, fontSize: 11, marginTop: 3 },
+  // 12px text + 16px padding = 44pt, the iOS minimum; hitSlop takes Android's 48
+  tlOpenHit: { minHeight: 44, justifyContent: "center" },
+  tlOpen: { color: color.blue2, fontSize: 12, fontWeight: "700" },
 
   // desktop .review-head: 18px title, 12px dim line, hairline under
   reviewHead: { borderBottomWidth: 1, borderBottomColor: color.border, paddingBottom: space.md, gap: 3 },
@@ -390,6 +497,43 @@ const styles = StyleSheet.create({
     borderTopColor: color.border,
     paddingTop: 14,
   },
+  // desktop .field: 11px/800 uppercase label, panel-coloured 13.5px input
+  fieldLabel: { color: color.textDim, fontSize: 11, fontWeight: "800", letterSpacing: 0.55, textTransform: "uppercase" },
+  fieldInput: {
+    backgroundColor: color.panel,
+    borderWidth: 1,
+    borderColor: color.border,
+    borderRadius: 9,
+    paddingHorizontal: 11,
+    // a phone needs a 44pt target where the desktop needs 9px of padding
+    paddingVertical: 12,
+    color: color.text,
+    fontSize: 13.5,
+  },
+  // desktop's focus state: blue border inside a soft blue ring
+  fieldFocus: {
+    borderColor: color.blue,
+    shadowColor: color.blue,
+    shadowOpacity: 0.45,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 2,
+  },
+  // desktop .search: 11px radius, 14px text, room for the leading glyph
+  searchInput: {
+    backgroundColor: color.panel,
+    borderWidth: 1,
+    borderColor: color.border,
+    borderRadius: 11,
+    paddingLeft: 36,
+    paddingRight: 38,
+    paddingVertical: 12,
+    color: color.text,
+    fontSize: 14,
+  },
+  searchGlyph: { position: "absolute", left: 12, top: 0, bottom: 0, color: color.textFaint, fontSize: 17, lineHeight: 46 },
+  searchClear: { position: "absolute", right: 10, top: 0, bottom: 0, justifyContent: "center" },
+
   // desktop .acct-row: 9/11 padding, 10px radius, hairline border
   acctRow: {
     flexDirection: "row",

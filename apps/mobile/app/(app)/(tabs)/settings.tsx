@@ -2,7 +2,7 @@
 // never sees a mail token), notification prefs (next phase), and the danger
 // zone. Deleting the account is the App Store-required in-app erasure.
 import { useState } from "react";
-import { Platform, ScrollView, Switch, Text, TextInput, View } from "react-native";
+import { Platform, ScrollView, Switch, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import Constants from "expo-constants";
 import * as WebBrowser from "expo-web-browser";
@@ -17,7 +17,7 @@ import { API_URL, AuthError } from "../../../src/api/client";
 import { AUTH_MODE } from "../../../src/auth/mode";
 import { useSession } from "../../../src/auth/session";
 import { Button, Label, Panel, Screen } from "../../../src/ui/components";
-import { AcctRow } from "../../../src/ui/desktop";
+import { AcctRow, Field } from "../../../src/ui/desktop";
 import { color, space, statusColor, text } from "../../../src/ui/theme";
 
 const field = {
@@ -187,10 +187,9 @@ export default function SettingsScreen() {
             Deleting your account erases everything on the server — applications, timelines, connected mailboxes — and cannot
             be undone. Type <Text style={{ fontWeight: "700", color: color.text }}>delete</Text> to arm the button.
           </Text>
-          <TextInput
-            style={field}
+          <Field
             placeholder="delete"
-            placeholderTextColor={color.textFaint}
+            accessibilityLabel="Type delete to confirm"
             autoCapitalize="none"
             value={confirmText}
             onChangeText={(v) => {

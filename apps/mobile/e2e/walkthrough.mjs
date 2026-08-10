@@ -1,0 +1,172 @@
+// The mobile walkthrough: drives the demo build in a 390x844 Chromium and
+// asserts the app's real behaviour end to end. It exists because "verified by
+// screenshot" is not verification anyone else can repeat — this file is the
+// claim, in a form the next person can re-run.
+//
+//   node e2e/build-demo.mjs && node e2e/walkthrough.mjs
+//
+// Screenshots land in e2e/out/shots/. Needs playwright-core and a Chromium;
+// set CHROMIUM_PATH if it isn't at PLAYWRIGHT_BROWSERS_PATH/chromium*/chrome-linux/chrome.
+import { createServer } from "node:http";
+import { readFileSync, mkdirSync, readdirSync, existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { DEMO_HTML } from "./build-demo.mjs";
+
+// Resolved at run time rather than declared as a dependency: this harness is
+// run by hand before pushing UI work, and nobody installing the app should pay
+// for it. Set PLAYWRIGHT_CORE to its package directory if it isn't resolvable
+// from here (ESM ignores NODE_PATH, so an explicit path is the escape hatch).
+const pw = await import(
+  process.env.PLAYWRIGHT_CORE ? pathToFileURL(join(process.env.PLAYWRIGHT_CORE, "index.js")).href : "playwright-core"
+).catch((e) => {
+  console.error(`playwright-core not found (${e.message}).`);
+  console.error("Install it (npm i -g playwright-core) or set PLAYWRIGHT_CORE=/path/to/node_modules/playwright-core");
+  process.exit(1);
+});
+// it's CommonJS, so the named export only appears when Node's lexer finds it
+const chromium = pw.chromium ?? pw.default?.chromium;
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SHOTS = join(HERE, "out", "shots");
+mkdirSync(SHOTS, { recursive: true });
+
+function findChromium() {
+  if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;
+  const root = process.env.PLAYWRIGHT_BROWSERS_PATH ?? "/opt/pw-browsers";
+  if (!existsSync(root)) throw new Error(`no browser root at ${root} — set CHROMIUM_PATH`);
+  // several chromium* dirs can coexist (versioned installs, a headless shell,
+  // and an empty `chromium` placeholder) — take the first that has the binary
+  const found = readdirSync(root)
+    .filter((d) => d.startsWith("chromium") && !d.includes("headless"))
+    .map((d) => join(root, d, "chrome-linux", "chrome"))
+    .find((p) => existsSync(p));
+  if (!found) throw new Error(`no chromium binary under ${root} — set CHROMIUM_PATH`);
+  return found;
+}
+
+const checks = [];
+const check = (name, ok) => {
+  checks.push({ name, ok });
+  console.log(`${ok ? "  ok" : "FAIL"}  ${name}`);
+};
+
+const html = readFileSync(DEMO_HTML);
+const server = createServer((_, res) => res.writeHead(200, { "content-type": "text/html" }).end(html));
+await new Promise((r) => server.listen(0, r));
+const url = `http://127.0.0.1:${server.address().port}/`;
+
+const browser = await chromium.launch({ executablePath: findChromium(), args: ["--no-sandbox"] });
+const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+const errors = [];
+page.on("pageerror", (e) => errors.push(String(e)));
+const shot = async (name) => {
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: join(SHOTS, `${name}.png`) });
+};
+
+try {
+  await page.goto(url, { waitUntil: "networkidle" });
+  await page.waitForTimeout(2500);
+
+  // --- onboarding -----------------------------------------------------------
+  await page.getByText("Try the demo").first().click();
+  await page.waitForTimeout(1000);
+  await page.getByText("Show me my board").first().click();
+  await page.waitForTimeout(1500);
+  await shot("01-board");
+  check("board shows the brand header", (await page.getByText("Pipeline").count()) > 0);
+  // the desktop's six tiles, always all six — zeros included
+  for (const label of ["Total", "Active", "Interview", "Offers", "Rejected", "Cancelled"]) {
+    check(`stat tile: ${label}`, (await page.getByLabel(new RegExp(`^${label}, \\d+$`)).count()) > 0);
+  }
+
+  // --- stat tiles filter the board -----------------------------------------
+  const before = await page.getByLabel(/at Acme Robotics/).count();
+  await page.getByLabel(/^Offers, \d+$/).first().click();
+  await page.waitForTimeout(700);
+  check("an offers filter changes the board", (await page.getByLabel(/at Acme Robotics/).count()) !== before);
+  await page.getByLabel(/^Total, \d+$/).first().click();
+  await page.waitForTimeout(700);
+
+  // --- the card's signature move: a role opens in place ---------------------
+  await page.getByLabel(/Product Designer at Acme Robotics/).first().click();
+  await page.waitForTimeout(900);
+  await shot("02-inline-timeline");
+  check("the timeline opens inside the card", (await page.getByText("Open full details").count()) > 0);
+
+  // --- detail, reached from the timeline's own link -------------------------
+  await page.getByText("Open full details").first().click();
+  await page.waitForTimeout(1300);
+  await shot("03-detail");
+  const pill = page.getByLabel(/^Stage: .*\. Change it\.$/);
+  check("the status pill is the stage control", (await pill.count()) > 0);
+  check("the old chip row is gone", (await page.getByText("Move stage", { exact: true }).count()) === 0);
+
+  // --- the stage sheet ------------------------------------------------------
+  await pill.first().click();
+  await page.waitForTimeout(700);
+  await shot("04-stage-sheet");
+  check("the stage sheet opens", (await page.getByText("MOVE STAGE").count()) > 0);
+  check("it lists every stage", (await page.getByRole("menuitem").count()) === 5);
+  await page.getByRole("menuitem", { name: "Offer" }).first().click();
+  await page.waitForTimeout(1400);
+  check("the sheet closes on pick", (await page.getByText("MOVE STAGE").count()) === 0);
+  check("the pill re-reads as the new stage", (await pill.first().getAttribute("aria-label")) === "Stage: Offer. Change it.");
+  await page.goBack();
+  await page.waitForTimeout(900);
+
+  // --- adding a position by hand -------------------------------------------
+  await page.getByLabel("Add position").first().click();
+  await page.waitForTimeout(1000);
+  await page.getByPlaceholder("Acme Robotics").fill("Umbrella Labs");
+  await page.getByPlaceholder("Staff Engineer").fill("iOS Engineer");
+  await page.getByLabel("Status Interview").first().click();
+  await page.getByLabel("Add position", { exact: true }).last().click();
+  await page.waitForTimeout(1100);
+  await shot("05-added");
+  check("the new position reaches the board", (await page.getByText("Umbrella Labs").count()) > 0);
+
+  // --- review queue ---------------------------------------------------------
+  await page.getByText("Alerts", { exact: true }).first().click();
+  await page.waitForTimeout(1100);
+  await shot("06-alerts");
+  check("alerts leads with the review count", (await page.getByText("Needs review").count()) > 0);
+  await page.getByLabel(/^Review /).first().click();
+  await page.waitForTimeout(1300);
+  await shot("07-review");
+  check("the review island shows classifier confidence", (await page.getByText(/% classifier confidence/).count()) > 0);
+  await page.getByRole("button", { name: /^Yes — keep/ }).first().click();
+  await page.waitForTimeout(1400);
+
+  // --- calendar: the countdown must be the LOCAL-day answer -----------------
+  // The demo seeds an interview at now+26h, so "tomorrow" — or "in 2 days"
+  // when the run straddles local midnight. "today" would be the UTC-day bug.
+  await page.getByText("Calendar", { exact: true }).first().click();
+  await page.waitForTimeout(1100);
+  await shot("08-calendar");
+  check(
+    "the interview countdown is a local-day answer",
+    (await page.getByText(/Interview (tomorrow|in 2 days) · \d{2}:\d{2}/).count()) > 0,
+  );
+
+  // --- settings + stats -----------------------------------------------------
+  await page.getByText("Settings", { exact: true }).first().click();
+  await page.waitForTimeout(1000);
+  await shot("09-settings");
+  await page.getByPlaceholder("delete").fill("delete");
+  await page.waitForTimeout(500);
+  check("account deletion arms only on the typed word", (await page.getByRole("button", { name: "Delete my account" }).count()) > 0);
+  await page.getByLabel("Your numbers").first().click();
+  await shot("10-stats");
+
+  check("no console errors anywhere in the walk", errors.length === 0);
+  if (errors.length) console.log(errors.slice(0, 5));
+} finally {
+  await browser.close();
+  server.close();
+}
+
+const failed = checks.filter((c) => !c.ok);
+console.log(`\n${checks.length - failed.length}/${checks.length} checks passed`);
+if (failed.length) process.exit(1);

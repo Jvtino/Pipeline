@@ -1,25 +1,15 @@
 // Add a position by hand (modal). Server-persisted (threadId manual:<uuid>),
 // so it shows up on every device — unlike the web app's local-only overlay.
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { Stack, useRouter } from "expo-router";
 import { STATUSES, type Status } from "@pipeline/contracts";
 import { useAddPosition } from "../../src/api/mutations";
 import { hapticSelect } from "../../src/ui/feedback";
 import { toast } from "../../src/ui/toast";
 import { Button, Label, Panel, Screen, StatusDot } from "../../src/ui/components";
+import { Field } from "../../src/ui/desktop";
 import { color, radius, space, statusColor, statusLabel, text } from "../../src/ui/theme";
-
-const field = {
-  backgroundColor: color.elev,
-  borderColor: color.border2,
-  borderWidth: 1,
-  borderRadius: 12,
-  paddingHorizontal: space.lg,
-  paddingVertical: space.md,
-  color: color.text,
-  fontSize: 15,
-} as const;
 
 export default function AddPositionScreen() {
   const router = useRouter();
@@ -46,14 +36,9 @@ export default function AddPositionScreen() {
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }}>
           <Panel style={{ gap: space.md }}>
-            <View style={{ gap: space.sm }}>
-              <Label>Company</Label>
-              <TextInput style={field} placeholder="Acme Robotics" placeholderTextColor={color.textFaint} value={company} onChangeText={setCompany} />
-            </View>
-            <View style={{ gap: space.sm }}>
-              <Label>Role</Label>
-              <TextInput style={field} placeholder="Staff Engineer" placeholderTextColor={color.textFaint} value={role} onChangeText={setRole} />
-            </View>
+            {/* desktop `.field`: uppercase label, panel input, blue focus ring */}
+            <Field label="Company" placeholder="Acme Robotics" value={company} onChangeText={setCompany} />
+            <Field label="Role" placeholder="Staff Engineer" value={role} onChangeText={setRole} />
             <View style={{ gap: space.sm }}>
               <Label>Status</Label>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>

@@ -2,7 +2,7 @@
 // pull-to-refresh, long-press to pin a company to the top (device-local).
 // Offline shows the persisted cache + a banner.
 import { useMemo, useState } from "react";
-import { FlatList, Pressable, RefreshControl, Text, TextInput, View } from "react-native";
+import { FlatList, Pressable, RefreshControl, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import type { CompanyGroup, Status } from "@pipeline/contracts";
 import { useBoard, useEvents } from "../../../src/api/queries";
@@ -12,8 +12,8 @@ import { formatDate, relativeAge } from "../../../src/lib/format";
 import { usePins, sortPinnedFirst } from "../../../src/lib/pins";
 import { hapticSelect } from "../../../src/ui/feedback";
 import { Avatar, BoardSkeleton, Button, EmptyState, ErrorState, FadeIn, Screen, StatusDot } from "../../../src/ui/components";
-import { BrandHeader, Chevron, DesktopCard, InlineTimeline, SectionLabel, StatGrid } from "../../../src/ui/desktop";
-import { color, radius, space, statusColor, statusLabel, text } from "../../../src/ui/theme";
+import { BrandHeader, Chevron, DesktopCard, InlineTimeline, SearchField, SectionLabel, StatGrid } from "../../../src/ui/desktop";
+import { color, space, statusLabel, text } from "../../../src/ui/theme";
 
 export default function BoardScreen() {
   const board = useBoard();
@@ -21,6 +21,13 @@ export default function BoardScreen() {
   const { pinned, isLoaded: pinsLoaded, toggle } = usePins();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<Status | null>(null);
+  // Which role's timeline is open, held HERE rather than inside the card.
+  // FlatList unmounts cells that scroll out of its window, so per-card state
+  // silently resets — and the list has already recorded the taller expanded
+  // height, so the remounted collapsed cell yanks everything below it upward.
+  // One id at the list level survives recycling. (The desktop is single-open
+  // per card; one open row overall is the same rule on a one-column phone.)
+  const [openThread, setOpenThread] = useState<string | null>(null);
 
   const groups = useMemo(
     () => (board.data ? sortPinnedFirst(filterByStatus(filterBoard(board.data.groups, query), status), pinned) : []),
@@ -31,7 +38,9 @@ export default function BoardScreen() {
   // visibly leap to the top of an already-painted list on cold start.
   if ((board.isPending && !board.data) || !pinsLoaded) {
     return (
-      <Screen>
+      // this tab draws its own header, so every branch owes the status-bar
+      // inset — without it the skeleton starts under the notch and jumps
+      <Screen safeTop>
         <BoardSkeleton />
       </Screen>
     );
@@ -39,7 +48,7 @@ export default function BoardScreen() {
   if (board.isError && !board.data) {
     const msg = board.error instanceof AuthError ? "Your session ended — sign in again." : "Couldn't load your board.";
     return (
-      <Screen>
+      <Screen safeTop>
         <ErrorState message={msg} onRetry={() => void board.refetch()} />
       </Screen>
     );
@@ -59,37 +68,7 @@ export default function BoardScreen() {
         {/* the desktop's sticky topbar, in phone order: brand → stats → search */}
         <BrandHeader chipLabel={board.data!.source === "demo" ? "Demo data" : board.data!.source} />
         <StatGrid counts={counts} active={status} onPick={setStatus} />
-        <View>
-          <TextInput
-            style={{
-              backgroundColor: color.elev,
-              borderColor: color.border,
-              borderWidth: 1,
-              borderRadius: radius.sm,
-              paddingHorizontal: space.lg,
-              paddingRight: 40,
-              paddingVertical: space.sm + 2,
-              color: color.text,
-              fontSize: 15,
-            }}
-            placeholder="Search company or role"
-            placeholderTextColor={color.textFaint}
-            value={query}
-            onChangeText={setQuery}
-            autoCapitalize="none"
-          />
-          {query ? (
-            <Pressable
-              onPress={() => setQuery("")}
-              accessibilityRole="button"
-              accessibilityLabel="Clear search"
-              hitSlop={10}
-              style={{ position: "absolute", right: 10, top: 0, bottom: 0, justifyContent: "center" }}
-            >
-              <Text style={[text.dim, { fontSize: 16 }]}>✕</Text>
-            </Pressable>
-          ) : null}
-        </View>
+        <SearchField value={query} onChangeText={setQuery} placeholder="Search company or role" />
       </FadeIn>
       <FlatList
         data={groups}
@@ -125,6 +104,8 @@ export default function BoardScreen() {
             <CompanyCard
               group={item}
               isPinned={pinned.has(item.company)}
+              openThread={openThread}
+              onToggleThread={(id) => setOpenThread((cur) => (cur === id ? null : id))}
               onTogglePin={(company) => {
                 hapticSelect();
                 toggle(company);
@@ -160,22 +141,29 @@ export default function BoardScreen() {
 }
 
 /** One role's recorded history, fetched only once its row is opened. Falls back
- *  to the record's own last status so the well is never empty. */
+ *  to the record's own last status so a served-but-empty history still says
+ *  something — but only once the fetch has actually landed. Inventing a row
+ *  while it's in flight would print "From your email" over a guess, and get it
+ *  wrong outright for a hand-added position. */
 function RoleTimeline({
   threadId,
   fallbackStatus,
   fallbackDate,
+  fallbackManual,
   onOpen,
 }: {
   threadId: string;
   fallbackStatus: Status;
   fallbackDate: string;
+  fallbackManual: boolean;
   onOpen: (threadId: string) => void;
 }) {
   const events = useEvents(threadId);
-  const rows = events.data?.events.length
-    ? events.data.events.map((e) => ({ status: e.status as Status, occurredAt: e.occurredAt, source: e.source }))
-    : [{ status: fallbackStatus, occurredAt: fallbackDate, source: "sync" }];
+  const rows = !events.data
+    ? []
+    : events.data.events.length
+      ? events.data.events.map((e) => ({ status: e.status as Status, occurredAt: e.occurredAt, source: e.source }))
+      : [{ status: fallbackStatus, occurredAt: fallbackDate, source: fallbackManual ? "user" : "sync" }];
   return (
     <InlineTimeline
       events={rows}
@@ -190,11 +178,15 @@ function RoleTimeline({
 function CompanyCard({
   group,
   isPinned,
+  openThread,
+  onToggleThread,
   onTogglePin,
   onOpen,
 }: {
   group: CompanyGroup;
   isPinned: boolean;
+  openThread: string | null;
+  onToggleThread: (threadId: string) => void;
   onTogglePin: (company: string) => void;
   onOpen: (threadId: string) => void;
 }) {
@@ -205,8 +197,6 @@ function CompanyCard({
   const pinnable = !group.applications[0]?.platformFallback;
   // desktop's HEADLINE_ORDER: the most exciting status wears the avatar ring
   const headline = (["offer", "interview", "applied", "cancelled", "rejected"] as Status[]).find((s) => distinct.includes(s));
-  // the desktop's signature: one role's history opens IN the card at a time
-  const [openThread, setOpenThread] = useState<string | null>(null);
   return (
     <DesktopCard pinned={isPinned}>
       <Pressable
@@ -218,7 +208,7 @@ function CompanyCard({
         style={{ flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: 16, paddingVertical: 15 }}
       >
         <Avatar company={group.company} ring={headline} />
-        <View style={{ flex: 1, minWidth: 0 }}>
+        <View style={{ flex: 1 }}>
           {/* desktop .cname: 15.5px / 720 weight / -0.2 tracking */}
           <Text style={{ color: color.text, fontSize: 15.5, fontWeight: "700", letterSpacing: -0.2 }} numberOfLines={1}>
             {isPinned ? "⤒ " : ""}
@@ -239,7 +229,7 @@ function CompanyCard({
         {group.applications.map((a) => (
           <View key={a.threadId}>
             <Pressable
-              onPress={() => setOpenThread((cur) => (cur === a.threadId ? null : a.threadId))}
+              onPress={() => onToggleThread(a.threadId)}
               accessibilityRole="button"
               accessibilityLabel={`${a.role} at ${group.company}, ${statusLabel[a.status]}`}
               accessibilityState={{ expanded: openThread === a.threadId }}
@@ -249,7 +239,10 @@ function CompanyCard({
                   flexDirection: "row",
                   alignItems: "center",
                   gap: 11,
-                  height: 48,
+                  // the desktop's 48px rhythm as a FLOOR, not a cap — a hard
+                  // height clips the title at large Dynamic Type sizes
+                  minHeight: 48,
+                  paddingVertical: 6,
                   paddingHorizontal: 9,
                   borderRadius: 11,
                 },
@@ -257,17 +250,29 @@ function CompanyCard({
               ]}
             >
               <StatusDot status={a.status} size={9} />
-              <View style={{ flex: 1, minWidth: 0 }}>
+              <View style={{ flex: 1 }}>
                 {/* desktop .rtitle: 14px / 600, single line */}
                 <Text style={{ color: color.text, fontSize: 14, fontWeight: "600" }} numberOfLines={1}>
                   {a.role}
                 </Text>
               </View>
-              {/* desktop .when: 11.5px faint, right-aligned before the caret */}
-              <Text style={{ color: color.textFaint, fontSize: 11.5 }}>{relativeAge(a.lastActivity)}</Text>
+              {/* desktop .when: right-aligned before the caret. textDim, not
+                  textFaint — at 11.5px on this surface faint measures 4.0:1,
+                  under the 4.5:1 small text needs. */}
+              <Text style={{ color: color.textDim, fontSize: 11.5, flexShrink: 0 }} numberOfLines={1}>
+                {relativeAge(a.lastActivity)}
+              </Text>
               <Chevron open={openThread === a.threadId} />
             </Pressable>
-            {openThread === a.threadId ? <RoleTimeline threadId={a.threadId} fallbackStatus={a.status} fallbackDate={a.lastActivity} onOpen={onOpen} /> : null}
+            {openThread === a.threadId ? (
+              <RoleTimeline
+                threadId={a.threadId}
+                fallbackStatus={a.status}
+                fallbackDate={a.lastActivity}
+                fallbackManual={a.manual === true}
+                onOpen={onOpen}
+              />
+            ) : null}
           </View>
         ))}
       </View>

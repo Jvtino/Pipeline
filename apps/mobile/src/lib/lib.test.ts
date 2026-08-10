@@ -2,7 +2,7 @@
 // parts of the app that run without any React Native runtime.
 import { describe, it, expect } from "vitest";
 import type { Application, CompanyGroup } from "@pipeline/contracts";
-import { filterBoard, filterByStatus, countChips } from "./board";
+import { filterBoard, filterByStatus, statTiles } from "./board";
 import { boardEvents, agenda, daysUntil, localToday, parseInterview, untilLabel, upcomingInterviews } from "./calendar";
 import { formatDate, relativeAge, senderName, monogram, hueFor, exportFilename } from "./format";
 import { sortPinnedFirst } from "./pins";
@@ -54,22 +54,23 @@ describe("filterByStatus", () => {
   });
 });
 
-describe("countChips", () => {
-  it("keeps the active filter's chip visible even at zero count", () => {
-    // filter by Offer, then the last offer moves away: the chip must survive
-    // (it is the only control that shows — and clears — the active filter)
-    const chips = countChips({ applied: 3, interview: 1, offer: 0, rejected: 2, cancelled: 0, total: 6 }, "offer");
-    expect(chips.map((c) => c.status)).toEqual(["applied", "interview", "offer", "rejected"]);
-    expect(chips.find((c) => c.status === "offer")).toEqual({ status: "offer", count: 0 });
+describe("statTiles", () => {
+  it("uses the desktop's order and labels", () => {
+    const tiles = statTiles({ applied: 3, interview: 1, offer: 0, rejected: 2, cancelled: 0, total: 6 });
+    expect(tiles.map((t) => t.label)).toEqual(["Total", "Active", "Interview", "Offers", "Rejected", "Cancelled"]);
+    expect(tiles.map((t) => t.key)).toEqual(["all", "applied", "interview", "offer", "rejected", "cancelled"]);
   });
 
-  it("orders like the board and drops zeros", () => {
-    const chips = countChips({ applied: 3, interview: 1, offer: 0, rejected: 2, cancelled: 0, total: 6 });
-    expect(chips).toEqual([
-      { status: "applied", count: 3 },
-      { status: "interview", count: 1 },
-      { status: "rejected", count: 2 },
-    ]);
+  it("keeps zero tiles — unlike the chip row it replaced, a zero is information", () => {
+    const tiles = statTiles({ applied: 3, interview: 1, offer: 0, rejected: 2, cancelled: 0, total: 6 });
+    expect(tiles).toHaveLength(6);
+    expect(tiles.find((t) => t.key === "offer")).toEqual({ key: "offer", n: 0, label: "Offers" });
+  });
+
+  it("the Total tile reads the board total, not a sum of the others", () => {
+    // total is server-computed; a hand-summed tile would drift the moment a
+    // record carries a status the grid does not show
+    expect(statTiles({ applied: 1, interview: 0, offer: 0, rejected: 0, cancelled: 0, total: 9 })[0]!.n).toBe(9);
   });
 });
 

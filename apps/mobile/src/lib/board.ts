@@ -32,10 +32,23 @@ export function filterByStatus(groups: CompanyGroup[], status: Status | null): C
   return out;
 }
 
-/** The count chips in board order, zeros dropped — EXCEPT the active filter,
- *  which must stay visible (and tappable to clear) even when its count falls
- *  to zero, or the board shows a filtered-empty state with no visible cause. */
-export function countChips(counts: Board["counts"], active?: Status | null): { status: Status; count: number }[] {
-  const order: Status[] = ["applied", "interview", "offer", "rejected", "cancelled"];
-  return order.map((status) => ({ status, count: counts[status] })).filter((c) => c.count > 0 || c.status === active);
+/** The six stat tiles, in the desktop's own order and wording (`renderStats`
+ *  in index.html). Unlike the chip row this replaced, zeros are KEPT: the
+ *  desktop always shows all six, and a "0 Offers" tile is information. Pure so
+ *  it can be tested without a renderer. */
+export interface StatTile {
+  key: Status | "all";
+  n: number;
+  label: string;
+}
+
+export function statTiles(counts: Board["counts"]): StatTile[] {
+  return [
+    { key: "all", n: counts.total, label: "Total" },
+    { key: "applied", n: counts.applied, label: "Active" },
+    { key: "interview", n: counts.interview, label: "Interview" },
+    { key: "offer", n: counts.offer, label: "Offers" },
+    { key: "rejected", n: counts.rejected, label: "Rejected" },
+    { key: "cancelled", n: counts.cancelled, label: "Cancelled" },
+  ];
 }

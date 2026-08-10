@@ -7,18 +7,9 @@ import { Link, Redirect, useRouter } from "expo-router";
 import { useSignUp } from "@clerk/clerk-expo";
 import { AUTH_MODE } from "../../src/auth/mode";
 import { Button, Panel, Screen } from "../../src/ui/components";
+import { Field } from "../../src/ui/desktop";
 import { color, space, text } from "../../src/ui/theme";
 
-const field = {
-  backgroundColor: color.elev,
-  borderColor: color.border2,
-  borderWidth: 1,
-  borderRadius: 12,
-  paddingHorizontal: space.lg,
-  paddingVertical: space.md,
-  color: color.text,
-  fontSize: 15,
-} as const;
 
 function ClerkSignUp() {
   const { signUp, setActive, isLoaded } = useSignUp();
@@ -71,19 +62,15 @@ function ClerkSignUp() {
         <Panel style={{ gap: space.md }}>
           {stage === "form" ? (
             <>
-              <TextInput
-                style={field}
+              <Field
                 placeholder="Email"
-                placeholderTextColor={color.textFaint}
                 autoCapitalize="none"
                 keyboardType="email-address"
                 value={email}
                 onChangeText={setEmail}
               />
-              <TextInput
-                style={field}
+              <Field
                 placeholder="Password"
-                placeholderTextColor={color.textFaint}
                 secureTextEntry
                 autoComplete="new-password"
                 value={password}
@@ -98,10 +85,8 @@ function ClerkSignUp() {
           ) : (
             <>
               <Text style={text.dim}>We emailed a verification code to {email.trim()}.</Text>
-              <TextInput
-                style={field}
+              <Field
                 placeholder="Verification code"
-                placeholderTextColor={color.textFaint}
                 keyboardType="number-pad"
                 value={code}
                 onChangeText={setCode}

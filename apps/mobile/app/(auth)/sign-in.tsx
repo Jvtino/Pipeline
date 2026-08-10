@@ -4,25 +4,16 @@
 //  - Dev build (no publishable key): email-only sign-in against the API's dev
 //    login — clearly labeled, only works on non-production servers.
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Text, View } from "react-native";
 import { Link, useRouter } from "expo-router";
 import { useSignIn } from "@clerk/clerk-expo";
 import { AUTH_MODE, DEMO } from "../../src/auth/mode";
 import { useDevSession } from "../../src/auth/dev";
 import { Button, FadeIn, Panel, Screen } from "../../src/ui/components";
+import { Field } from "../../src/ui/desktop";
 import { LogoMark } from "../../src/ui/logo";
 import { color, space, text } from "../../src/ui/theme";
 
-const field = {
-  backgroundColor: color.elev,
-  borderColor: color.border2,
-  borderWidth: 1,
-  borderRadius: 12,
-  paddingHorizontal: space.lg,
-  paddingVertical: space.md,
-  color: color.text,
-  fontSize: 15,
-} as const;
 
 function Shell({ children, subtitle }: { children: React.ReactNode; subtitle: string }) {
   return (
@@ -73,20 +64,16 @@ function ClerkSignIn() {
 
   return (
     <Shell subtitle="Job applications, from your inbox">
-      <TextInput
-        style={field}
+      <Field
         placeholder="Email"
-        placeholderTextColor={color.textFaint}
         autoCapitalize="none"
         autoComplete="email"
         keyboardType="email-address"
         value={email}
         onChangeText={setEmail}
       />
-      <TextInput
-        style={field}
+      <Field
         placeholder="Password"
-        placeholderTextColor={color.textFaint}
         secureTextEntry
         autoComplete="current-password"
         value={password}
@@ -144,10 +131,8 @@ function DevSignIn() {
 
   return (
     <Shell subtitle="Development build — dev sign-in">
-      <TextInput
-        style={field}
+      <Field
         placeholder="you@example.com"
-        placeholderTextColor={color.textFaint}
         autoCapitalize="none"
         keyboardType="email-address"
         value={email}

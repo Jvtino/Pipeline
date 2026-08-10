@@ -39,6 +39,7 @@ import { registerMobileRoutes } from "./mobile-routes";
 import { expoPushGateway } from "./push";
 import { notifyTransitions, notifyInterviewReminders, type NotifyDeps } from "./notifications";
 import { memoryPendingStore, redisPendingStore } from "./pending-store";
+import { boardSourceLabel } from "./board-source";
 import { backgroundSyncStatus, setBackgroundSync } from "./background-sync";
 import { startSyncScheduler } from "./scheduler";
 import { syncAllConnections } from "./sync-service";
@@ -175,7 +176,9 @@ export async function buildServer(opts: ServerOptions = {}) {
     // the whole board. Limit capped so a typo can't request the world twice.
     const groupLimit = pageParam(q.groupLimit, 500);
     const groupOffset = pageParam(q.groupOffset, Number.MAX_SAFE_INTEGER);
-    const board = await getBoardForUser(store.db, user.id, "demo");
+    // The board's `source` is user-facing copy (the mobile header chip prints
+    // it verbatim), so it has to describe what actually fed the board.
+    const board = await getBoardForUser(store.db, user.id, boardSourceLabel(await getMailConnections(store.db, user.id)));
     return boardSchema.parse(pageBoard(board, groupLimit, groupOffset)); // validate against the shared contract before returning
   });
 

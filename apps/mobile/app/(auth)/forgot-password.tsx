@@ -6,18 +6,9 @@ import { Link, Redirect, useRouter } from "expo-router";
 import { useSignIn } from "@clerk/clerk-expo";
 import { AUTH_MODE } from "../../src/auth/mode";
 import { Button, Panel, Screen } from "../../src/ui/components";
+import { Field } from "../../src/ui/desktop";
 import { color, space, text } from "../../src/ui/theme";
 
-const field = {
-  backgroundColor: color.elev,
-  borderColor: color.border2,
-  borderWidth: 1,
-  borderRadius: 12,
-  paddingHorizontal: space.lg,
-  paddingVertical: space.md,
-  color: color.text,
-  fontSize: 15,
-} as const;
 
 function ClerkForgotPassword() {
   const { signIn, setActive, isLoaded } = useSignIn();
@@ -69,10 +60,8 @@ function ClerkForgotPassword() {
         <Panel style={{ gap: space.md }}>
           {stage === "request" ? (
             <>
-              <TextInput
-                style={field}
+              <Field
                 placeholder="Email"
-                placeholderTextColor={color.textFaint}
                 autoCapitalize="none"
                 keyboardType="email-address"
                 value={email}
@@ -87,18 +76,14 @@ function ClerkForgotPassword() {
           ) : (
             <>
               <Text style={text.dim}>Enter the code we emailed to {email.trim()} and choose a new password.</Text>
-              <TextInput
-                style={field}
+              <Field
                 placeholder="Reset code"
-                placeholderTextColor={color.textFaint}
                 keyboardType="number-pad"
                 value={code}
                 onChangeText={setCode}
               />
-              <TextInput
-                style={field}
+              <Field
                 placeholder="New password"
-                placeholderTextColor={color.textFaint}
                 secureTextEntry
                 autoComplete="new-password"
                 value={password}

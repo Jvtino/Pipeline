@@ -10,8 +10,7 @@ import type { ReactNode } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Link, type Href } from "expo-router";
 import { FadeIn, Screen } from "./components";
-import { ModalHead } from "./desktop";
-import { LogoMark } from "./logo";
+import { BrandHeader, ModalHead } from "./desktop";
 import { color, space } from "./theme";
 
 export function AuthShell({
@@ -38,17 +37,8 @@ export function AuthShell({
           keyboardShouldPersistTaps="handled"
         >
           <FadeIn>
-            {/* the desktop's own brand row, not a hero — same mark, same
-                19px/700/-0.2 wordmark, same 12.5px dim line */}
-            <View style={styles.brandRow}>
-              <View style={styles.logoShadow}>
-                <LogoMark size={44} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.brandTitle}>Pipeline</Text>
-                <Text style={styles.brandTagline}>Job applications from your inbox</Text>
-              </View>
-            </View>
+            {/* the board's own brand row, chipless — there's no board to sync yet */}
+            <BrandHeader logoSize={44} />
           </FadeIn>
           <FadeIn delay={120}>
             {/* desktop `.modal`: elevated surface, 18px radius, border-2 */}
@@ -81,17 +71,6 @@ export function AuthLink({ href, children, align = "center" }: { href: Href; chi
 const styles = StyleSheet.create({
   linkHit: { minHeight: 44, justifyContent: "center", paddingHorizontal: space.sm },
   linkText: { color: color.blue2, fontSize: 14, fontWeight: "600" },
-  brandRow: { flexDirection: "row", alignItems: "center", gap: space.md },
-  logoShadow: {
-    borderRadius: 12,
-    shadowColor: color.blue,
-    shadowOpacity: 0.4,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 6,
-  },
-  brandTitle: { color: color.text, fontSize: 19, fontWeight: "700", letterSpacing: -0.2 },
-  brandTagline: { color: color.textDim, fontSize: 12.5, marginTop: 1 },
   // desktop .modal: --elev, border-2, 18px radius, 22px padding
   modal: {
     backgroundColor: color.elev,

@@ -1,15 +1,15 @@
 // Add a position by hand (modal). Server-persisted (threadId manual:<uuid>),
 // so it shows up on every device — unlike the web app's local-only overlay.
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
 import { Stack, useRouter } from "expo-router";
 import { STATUSES, type Status } from "@pipeline/contracts";
 import { useAddPosition } from "../../src/api/mutations";
 import { hapticSelect } from "../../src/ui/feedback";
 import { toast } from "../../src/ui/toast";
-import { Button, Label, Panel, Screen, StatusDot } from "../../src/ui/components";
-import { Field, ModalActions, ModalHead, StatusLine } from "../../src/ui/desktop";
-import { color, radius, space, statusColor, statusLabel, text } from "../../src/ui/theme";
+import { Button, Label, Panel, Screen } from "../../src/ui/components";
+import { Field, ModalActions, ModalHead, StatusChip, StatusLine } from "../../src/ui/desktop";
+import { space, statusLabel } from "../../src/ui/theme";
 
 export default function AddPositionScreen() {
   const router = useRouter();
@@ -46,36 +46,19 @@ export default function AddPositionScreen() {
             <View style={{ gap: space.sm }}>
               <Label>Status</Label>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
-                {STATUSES.map((s) => {
-                  const active = status === s;
-                  return (
-                    <Pressable
-                      key={s}
-                      onPress={() => {
-                        hapticSelect();
-                        setStatus(s);
-                      }}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Status ${statusLabel[s]}`}
-                      accessibilityState={{ selected: active }}
-                      hitSlop={6}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: space.xs + 2,
-                        borderRadius: radius.pill,
-                        borderWidth: 1,
-                        borderColor: active ? statusColor[s] : color.border,
-                        backgroundColor: active ? `${statusColor[s]}22` : color.elev,
-                        paddingHorizontal: space.md,
-                        paddingVertical: space.xs + 1,
-                      }}
-                    >
-                      <StatusDot status={s} size={7} />
-                      <Text style={[text.faint, active && { color: statusColor[s] }]}>{statusLabel[s]}</Text>
-                    </Pressable>
-                  );
-                })}
+                {STATUSES.map((s) => (
+                  <StatusChip
+                    key={s}
+                    status={s}
+                    label={statusLabel[s]}
+                    selected={status === s}
+                    accessibilityLabel={`Status ${statusLabel[s]}`}
+                    onPress={() => {
+                      hapticSelect();
+                      setStatus(s);
+                    }}
+                  />
+                ))}
               </View>
             </View>
             {/* desktop `.cmsg`: the modal speaks here, and holds the line so

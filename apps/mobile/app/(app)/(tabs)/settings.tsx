@@ -1,6 +1,6 @@
 // Settings: account, mailbox connect (the system-browser hand-off — the phone
-// never sees a mail token), notification prefs (next phase), and the danger
-// zone. Deleting the account is the App Store-required in-app erasure.
+// never sees a mail token), export, notification prefs, and the danger zone.
+// Deleting the account is the App Store-required in-app erasure.
 import { useState } from "react";
 import { Platform, ScrollView, Switch, Text, View } from "react-native";
 import { useRouter } from "expo-router";

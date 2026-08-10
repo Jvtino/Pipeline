@@ -3,11 +3,10 @@
 // because it IS the pitch. No carousel to swipe through: respect for the
 // user's time is part of the premium feel.
 import { useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Button, FadeIn, Screen } from "./components";
-import { DesktopCard, ModalHead } from "./desktop";
-import { LogoMark } from "./logo";
+import { BrandHeader, DesktopCard, ModalHead } from "./desktop";
 import { color, space, statusColor, text } from "./theme";
 
 const KEY = "pipeline.welcomed.v1";
@@ -55,16 +54,9 @@ export function Welcome({ onDone }: { onDone: () => void }) {
     <Screen>
       <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: space.xl, gap: space.md }}>
         <FadeIn>
-          {/* the desktop's brand row — the same introduction every Pipeline
-              surface makes — rather than a one-off hero */}
-          <View style={{ flexDirection: "row", alignItems: "center", gap: space.md, marginBottom: space.md }}>
-            <View style={styles.logoShadow}>
-              <LogoMark size={44} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.brandTitle}>Pipeline</Text>
-              <Text style={styles.brandTagline}>Job applications from your inbox</Text>
-            </View>
+          {/* the same introduction every Pipeline surface makes */}
+          <View style={{ marginBottom: space.md }}>
+            <BrandHeader logoSize={44} />
           </View>
           {/* desktop `.modal h2` + `.modal p` */}
           <ModalHead title="Three things worth knowing">Then you're straight onto your board.</ModalHead>
@@ -90,16 +82,3 @@ export function Welcome({ onDone }: { onDone: () => void }) {
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  logoShadow: {
-    borderRadius: 12,
-    shadowColor: color.blue,
-    shadowOpacity: 0.4,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 6,
-  },
-  brandTitle: { color: color.text, fontSize: 19, fontWeight: "700", letterSpacing: -0.2 },
-  brandTagline: { color: color.textDim, fontSize: 12.5, marginTop: 1 },
-});

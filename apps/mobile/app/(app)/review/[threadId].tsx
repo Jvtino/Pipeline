@@ -4,16 +4,16 @@
 // reason behind an info glyph, then two equal-weight actions and the learning
 // footnote. Push notification taps land here.
 import { useRef } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { STATUSES, type Application } from "@pipeline/contracts";
 import { useReview } from "../../../src/api/queries";
 import { useResolveReview } from "../../../src/api/mutations";
 import { formatDate } from "../../../src/lib/format";
 import { toast } from "../../../src/ui/toast";
-import { Button, EmptyState, Label, Panel, Screen, StatusDot } from "../../../src/ui/components";
-import { Excerpt, FootNote, ReasonRow, ReviewHead, ReviewTag } from "../../../src/ui/desktop";
-import { color, radius, space, statusColor, statusLabel, text } from "../../../src/ui/theme";
+import { Button, EmptyState, Label, Panel, Screen } from "../../../src/ui/components";
+import { Excerpt, FootNote, ReasonRow, ReviewHead, ReviewTag, StatusChip, StatusLine } from "../../../src/ui/desktop";
+import { color, space, statusLabel } from "../../../src/ui/theme";
 
 export default function ReviewModal() {
   // expo-router already percent-decoded the param — decoding again corrupts
@@ -92,36 +92,19 @@ export default function ReviewModal() {
           <Label>Or set the correct stage</Label>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
             {STATUSES.filter((s) => s !== item.status).map((s) => (
-              <Pressable
+              <StatusChip
                 key={s}
+                status={s}
+                label={statusLabel[s]}
                 disabled={resolve.isPending}
-                onPress={() => resolve.mutate({ threadId, action: "set", status: s }, { onSuccess: done })}
-                accessibilityRole="button"
                 accessibilityLabel={`Set status to ${statusLabel[s]}`}
-                hitSlop={6}
-                style={({ pressed }) => [
-                  {
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: space.xs + 2,
-                    borderRadius: radius.pill,
-                    borderWidth: 1,
-                    borderColor: `${statusColor[s]}4d`,
-                    backgroundColor: `${statusColor[s]}1f`,
-                    paddingHorizontal: space.md,
-                    paddingVertical: space.xs + 2,
-                  },
-                  pressed && { opacity: 0.7 },
-                ]}
-              >
-                <StatusDot status={s} size={8} />
-                <Text style={{ color: statusColor[s], fontSize: 11.5, fontWeight: "700" }}>{statusLabel[s]}</Text>
-              </Pressable>
+                onPress={() => resolve.mutate({ threadId, action: "set", status: s }, { onSuccess: done })}
+              />
             ))}
           </View>
-          {resolve.isError ? (
-            <Text style={[text.faint, { color: statusColor.rejected }]}>Couldn't save — check your connection and try again.</Text>
-          ) : null}
+          <StatusLine kind={resolve.isError ? "error" : resolve.isPending ? "busy" : "idle"}>
+            {resolve.isError ? "Couldn't save — check your connection and try again." : resolve.isPending ? "Saving…" : null}
+          </StatusLine>
           <FootNote>
             Your answer is kept on your account and used to sort similar mail. Message bodies are never stored for learning.
           </FootNote>

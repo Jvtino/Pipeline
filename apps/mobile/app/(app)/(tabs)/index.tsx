@@ -1,5 +1,6 @@
-// The board: server-grouped company cards, search, status-chip filtering,
-// pull-to-refresh, long-press to pin a company to the top (device-local).
+// The board: the desktop's brand header and six stat tiles over server-grouped
+// company cards. The tiles filter; search filters; a role row expands its
+// timeline in place; long-press pins a company to the top (device-local).
 // Offline shows the persisted cache + a banner.
 import { useMemo, useState } from "react";
 import { FlatList, Pressable, RefreshControl, Text, View } from "react-native";

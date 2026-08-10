@@ -30,11 +30,20 @@ import { accent, color, radius, space, statusColor } from "./theme";
    letter-spacing, 12.5px dim tagline, and the sync "chip" (pill, 1px border,
    glowing 7px dot).
    ------------------------------------------------------------------------- */
-export function BrandHeader({ chipLabel, onChipPress }: { chipLabel: string; onChipPress?: () => void }) {
+export function BrandHeader({
+  chipLabel,
+  onChipPress,
+  logoSize = 38,
+}: {
+  /** The sync chip. Omitted on signed-out screens — there's no board to sync. */
+  chipLabel?: string;
+  onChipPress?: () => void;
+  logoSize?: number;
+}) {
   return (
     <View style={styles.brandRow}>
       <View style={styles.logoShadow}>
-        <LogoMark size={38} />
+        <LogoMark size={logoSize} />
       </View>
       <View style={{ flex: 1 }}>
         <Text style={styles.brandTitle}>Pipeline</Text>
@@ -44,25 +53,73 @@ export function BrandHeader({ chipLabel, onChipPress }: { chipLabel: string; onC
           Job applications from your inbox
         </Text>
       </View>
-      <Pressable
-        onPress={onChipPress}
-        disabled={!onChipPress}
-        accessibilityRole={onChipPress ? "button" : undefined}
-        accessibilityLabel={`Source: ${chipLabel}`}
-        hitSlop={8}
-        style={({ pressed }) => [styles.chip, pressed && { borderColor: color.blue }]}
-      >
-        {/* the desktop's glow is a CSS box-shadow; RN's shadow* props are
-            iOS-only, so the halo is drawn as a translucent ring that renders
-            on both platforms */}
-        <View style={styles.chipHalo}>
-          <View style={styles.chipDot} />
-        </View>
-        <Text style={styles.chipText} numberOfLines={1}>
-          {chipLabel}
-        </Text>
-      </Pressable>
+      {chipLabel !== undefined ? (
+        <Pressable
+          onPress={onChipPress}
+          disabled={!onChipPress}
+          accessibilityRole={onChipPress ? "button" : undefined}
+          accessibilityLabel={`Source: ${chipLabel}`}
+          hitSlop={8}
+          style={({ pressed }) => [styles.chip, pressed && { borderColor: color.blue }]}
+        >
+          {/* the desktop's glow is a CSS box-shadow; RN's shadow* props are
+              iOS-only, so the halo is drawn as a translucent ring that renders
+              on both platforms */}
+          <View style={styles.chipHalo}>
+            <View style={styles.chipDot} />
+          </View>
+          <Text style={styles.chipText} numberOfLines={1}>
+            {chipLabel}
+          </Text>
+        </Pressable>
+      ) : null}
     </View>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   STATUS CHIP — desktop `.pill`: a status-tinted pill, used wherever a stage is
+   offered as a choice (the review island, the add-position form). One component
+   because three near-identical hand-rolled copies had already drifted apart in
+   dot size, label weight and tint — and two of them were under the 44pt minimum.
+   ------------------------------------------------------------------------- */
+export function StatusChip({
+  status,
+  label,
+  selected,
+  onPress,
+  disabled,
+  accessibilityLabel,
+}: {
+  status: Status;
+  label: string;
+  /** Some chips pick from a set (add-position); others are one-shot actions
+   *  (the review island). Only the former have a chosen one to mark. */
+  selected?: boolean;
+  onPress: () => void;
+  disabled?: boolean;
+  accessibilityLabel: string;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={selected === undefined ? { disabled: disabled === true } : { selected, disabled: disabled === true }}
+      style={({ pressed }) => [
+        styles.statusChip,
+        {
+          borderColor: selected ? statusColor[status] : `${statusColor[status]}4d`,
+          backgroundColor: `${statusColor[status]}${selected ? "33" : "1f"}`,
+        },
+        pressed && { opacity: 0.7 },
+        disabled && { opacity: 0.5 },
+      ]}
+    >
+      <StatusDot status={status} size={8} />
+      <Text style={[styles.statusChipText, { color: statusColor[status] }]}>{label}</Text>
+    </Pressable>
   );
 }
 
@@ -523,6 +580,18 @@ const styles = StyleSheet.create({
   },
   chipDot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: color.blue2 },
   chipText: { color: color.textDim, fontSize: 12.5, fontWeight: "600", flexShrink: 1 },
+
+  // desktop .pill, at a size a thumb can actually hit
+  statusChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    minHeight: 44,
+  },
+  statusChipText: { fontSize: 11.5, fontWeight: "700" },
 
   statGrid: { flexDirection: "row", flexWrap: "wrap", gap: STAT_GAP },
   stat: {

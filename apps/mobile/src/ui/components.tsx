@@ -5,7 +5,6 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   AccessibilityInfo,
-  ActivityIndicator,
   Animated,
   Easing,
   Pressable,
@@ -19,7 +18,7 @@ import {
 import { LinearGradient } from "expo-linear-gradient";
 import type { Status } from "@pipeline/contracts";
 import { LogoMark } from "./logo";
-import { color, panel, radius, space, statusColor, statusLabel, text } from "./theme";
+import { color, panel, radius, space, statusColor, text } from "./theme";
 import { hueFor, monogram } from "../lib/format";
 
 /** The app's ground: near-black with the desktop's blue radial glow bleeding
@@ -46,15 +45,6 @@ export function Panel({ children, style }: { children: ReactNode; style?: StyleP
 
 export function StatusDot({ status, size = 8 }: { status: Status; size?: number }) {
   return <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: statusColor[status] }} />;
-}
-
-export function StatusPill({ status }: { status: Status }) {
-  return (
-    <View style={[styles.pill, { borderColor: statusColor[status] }]}>
-      <StatusDot status={status} />
-      <Text style={[text.faint, { color: statusColor[status] }]}>{statusLabel[status]}</Text>
-    </View>
-  );
 }
 
 /** Lettered company avatar with a deterministic hue (desktop's hueFor). With a
@@ -218,27 +208,45 @@ export function Skeleton({ width, height = 14, radiusSize = 7, style }: { width:
   );
 }
 
-/** The board's shape while it loads: search bar, chip row, two company cards. */
+/** The board's shape while it loads — and it has to BE the board's shape, or the
+ *  screen jumps the moment data lands. That means the brand row, the six stat
+ *  tiles in two rows of three, the search field, then cards whose role rows sit
+ *  in their own bordered well. Kept in step with `(tabs)/index.tsx` by hand;
+ *  there is no way to derive it. */
 export function BoardSkeleton() {
   return (
     <View style={{ padding: space.lg, gap: space.md }}>
-      <Skeleton width="100%" height={40} radiusSize={10} />
-      <View style={{ flexDirection: "row", gap: space.sm }}>
-        <Skeleton width={84} height={26} radiusSize={13} />
-        <Skeleton width={96} height={26} radiusSize={13} />
-        <Skeleton width={72} height={26} radiusSize={13} />
+      {/* brand row: 38px mark, wordmark over tagline, sync chip */}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+        <Skeleton width={38} height={38} radiusSize={11} />
+        <View style={{ gap: 6, flex: 1 }}>
+          <Skeleton width="42%" height={16} />
+          <Skeleton width="66%" height={11} />
+        </View>
+        <Skeleton width={92} height={30} radiusSize={15} />
       </View>
+      {/* six stat tiles, three per row */}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+        {[0, 1, 2, 3, 4, 5].map((i) => (
+          <Skeleton key={i} width="31.5%" height={70} radiusSize={14} />
+        ))}
+      </View>
+      <Skeleton width="100%" height={46} radiusSize={11} />
       {[0, 1].map((i) => (
-        <View key={i} style={[styles.panel, { gap: space.md }]}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
-            <Skeleton width={40} height={40} radiusSize={10} />
+        <View key={i} style={{ borderWidth: 1, borderColor: color.border2, borderRadius: radius.md }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: 16, paddingVertical: 15 }}>
+            <Skeleton width={40} height={40} radiusSize={11} />
             <View style={{ gap: 6, flex: 1 }}>
-              <Skeleton width="55%" />
+              <Skeleton width="55%" height={15} />
               <Skeleton width="30%" height={11} />
             </View>
           </View>
-          <Skeleton width="88%" />
-          <Skeleton width="72%" />
+          {/* the role well, with its own top rule */}
+          <View style={{ borderTopWidth: 1, borderTopColor: color.border, paddingHorizontal: 8, paddingTop: 5, paddingBottom: 9 }}>
+            <View style={{ height: 48, justifyContent: "center", paddingHorizontal: 9 }}>
+              <Skeleton width="70%" height={14} />
+            </View>
+          </View>
         </View>
       ))}
     </View>
@@ -259,15 +267,6 @@ export function ListSkeleton() {
         </View>
       ))}
     </View>
-  );
-}
-
-export function Loading({ label = "Syncing your inbox…" }: { label?: string }) {
-  return (
-    <Centered>
-      <ActivityIndicator color={color.blue} />
-      <Text style={[text.dim, { marginTop: space.md }]}>{label}</Text>
-    </Centered>
   );
 }
 
@@ -321,16 +320,6 @@ export function Label({ children, style }: { children: ReactNode; style?: StyleP
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bg },
   panel: { ...panel, padding: space.lg },
-  pill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.xs + 2,
-    borderWidth: 1,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.md - 2,
-    paddingVertical: space.xs,
-    alignSelf: "flex-start",
-  },
   button: {
     borderRadius: radius.md,
     paddingVertical: space.md,

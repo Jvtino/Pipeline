@@ -1,8 +1,10 @@
 // Sign-in. Two builds, one screen file:
-//  - Clerk build: email + password against the Clerk instance (social/Apple
-//    buttons join in Phase 3 once the Clerk app is configured).
+//  - Clerk build: email + password against the Clerk instance. The Google /
+//    Microsoft / Apple buttons are NOT here yet — they need the Clerk app's
+//    connections configured first, which is owner-side setup, not code.
 //  - Dev build (no publishable key): email-only sign-in against the API's dev
-//    login — clearly labeled, only works on non-production servers.
+//    login — clearly labeled, only works on non-production servers. The demo
+//    build is this one, so the walkthrough only ever drives this path.
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { useRouter } from "expo-router";

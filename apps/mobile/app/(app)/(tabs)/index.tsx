@@ -5,14 +5,14 @@ import { useMemo, useState } from "react";
 import { FlatList, Pressable, RefreshControl, Text, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
 import type { CompanyGroup, Status } from "@pipeline/contracts";
-import { useBoard } from "../../../src/api/queries";
+import { useBoard, useEvents } from "../../../src/api/queries";
 import { AuthError } from "../../../src/api/client";
 import { filterBoard, filterByStatus } from "../../../src/lib/board";
-import { relativeAge } from "../../../src/lib/format";
+import { formatDate, relativeAge } from "../../../src/lib/format";
 import { usePins, sortPinnedFirst } from "../../../src/lib/pins";
 import { hapticSelect } from "../../../src/ui/feedback";
 import { Avatar, BoardSkeleton, Button, EmptyState, ErrorState, FadeIn, Screen, StatusDot } from "../../../src/ui/components";
-import { BrandHeader, Chevron, DesktopCard, SectionLabel, StatGrid } from "../../../src/ui/desktop";
+import { BrandHeader, Chevron, DesktopCard, InlineTimeline, SectionLabel, StatGrid } from "../../../src/ui/desktop";
 import { color, radius, space, statusColor, statusLabel, text } from "../../../src/ui/theme";
 
 export default function BoardScreen() {
@@ -159,6 +159,34 @@ export default function BoardScreen() {
   );
 }
 
+/** One role's recorded history, fetched only once its row is opened. Falls back
+ *  to the record's own last status so the well is never empty. */
+function RoleTimeline({
+  threadId,
+  fallbackStatus,
+  fallbackDate,
+  onOpen,
+}: {
+  threadId: string;
+  fallbackStatus: Status;
+  fallbackDate: string;
+  onOpen: (threadId: string) => void;
+}) {
+  const events = useEvents(threadId);
+  const rows = events.data?.events.length
+    ? events.data.events.map((e) => ({ status: e.status as Status, occurredAt: e.occurredAt, source: e.source }))
+    : [{ status: fallbackStatus, occurredAt: fallbackDate, source: "sync" }];
+  return (
+    <InlineTimeline
+      events={rows}
+      loading={events.isPending}
+      formatDate={formatDate}
+      statusLabel={statusLabel}
+      onOpenDetail={() => onOpen(threadId)}
+    />
+  );
+}
+
 function CompanyCard({
   group,
   isPinned,
@@ -177,6 +205,8 @@ function CompanyCard({
   const pinnable = !group.applications[0]?.platformFallback;
   // desktop's HEADLINE_ORDER: the most exciting status wears the avatar ring
   const headline = (["offer", "interview", "applied", "cancelled", "rejected"] as Status[]).find((s) => distinct.includes(s));
+  // the desktop's signature: one role's history opens IN the card at a time
+  const [openThread, setOpenThread] = useState<string | null>(null);
   return (
     <DesktopCard pinned={isPinned}>
       <Pressable
@@ -207,35 +237,38 @@ function CompanyCard({
       {/* desktop .roles: rows sit in their own bordered well, 11px gaps */}
       <View style={{ borderTopWidth: 1, borderTopColor: color.border, paddingHorizontal: 8, paddingTop: 5, paddingBottom: 9 }}>
         {group.applications.map((a) => (
-          <Pressable
-            key={a.threadId}
-            onPress={() => onOpen(a.threadId)}
-            accessibilityRole="button"
-            accessibilityLabel={`${a.role} at ${group.company}, ${statusLabel[a.status]}`}
-            // desktop .role: 48px tall, 11px gap, 11px radius, tinted on press
-            style={({ pressed }) => [
-              {
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 11,
-                height: 48,
-                paddingHorizontal: 9,
-                borderRadius: 11,
-              },
-              pressed && { backgroundColor: "rgba(255,255,255,0.035)" },
-            ]}
-          >
-            <StatusDot status={a.status} size={9} />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              {/* desktop .rtitle: 14px / 600, single line */}
-              <Text style={{ color: color.text, fontSize: 14, fontWeight: "600" }} numberOfLines={1}>
-                {a.role}
-              </Text>
-            </View>
-            {/* desktop .when: 11.5px faint, right-aligned before the caret */}
-            <Text style={{ color: color.textFaint, fontSize: 11.5 }}>{relativeAge(a.lastActivity)}</Text>
-            <Chevron />
-          </Pressable>
+          <View key={a.threadId}>
+            <Pressable
+              onPress={() => setOpenThread((cur) => (cur === a.threadId ? null : a.threadId))}
+              accessibilityRole="button"
+              accessibilityLabel={`${a.role} at ${group.company}, ${statusLabel[a.status]}`}
+              accessibilityState={{ expanded: openThread === a.threadId }}
+              // desktop .role: 48px tall, 11px gap, 11px radius, tinted on press
+              style={({ pressed }) => [
+                {
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 11,
+                  height: 48,
+                  paddingHorizontal: 9,
+                  borderRadius: 11,
+                },
+                (pressed || openThread === a.threadId) && { backgroundColor: "rgba(255,255,255,0.035)" },
+              ]}
+            >
+              <StatusDot status={a.status} size={9} />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                {/* desktop .rtitle: 14px / 600, single line */}
+                <Text style={{ color: color.text, fontSize: 14, fontWeight: "600" }} numberOfLines={1}>
+                  {a.role}
+                </Text>
+              </View>
+              {/* desktop .when: 11.5px faint, right-aligned before the caret */}
+              <Text style={{ color: color.textFaint, fontSize: 11.5 }}>{relativeAge(a.lastActivity)}</Text>
+              <Chevron open={openThread === a.threadId} />
+            </Pressable>
+            {openThread === a.threadId ? <RoleTimeline threadId={a.threadId} fallbackStatus={a.status} fallbackDate={a.lastActivity} onOpen={onOpen} /> : null}
+          </View>
         ))}
       </View>
     </DesktopCard>

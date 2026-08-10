@@ -142,6 +142,58 @@ export function SectionLabel({ children }: { children: ReactNode }) {
   return <Text style={styles.secLabel}>{children}</Text>;
 }
 
+/* ---------------------------------------------------------------------------
+   INLINE TIMELINE — desktop `.timeline` / `.tl`: the card's signature move.
+   Tapping a role opens its history IN PLACE (recessed well, hairline border)
+   rather than navigating away: a vertical rail with a status node per event,
+   each with a bold label line, the source, and the date.
+   ------------------------------------------------------------------------- */
+export interface TimelineEvent {
+  status: Status;
+  occurredAt: string;
+  source: string;
+}
+
+export function InlineTimeline({
+  events,
+  loading,
+  formatDate,
+  statusLabel,
+  onOpenDetail,
+}: {
+  events: TimelineEvent[];
+  loading?: boolean;
+  formatDate: (iso: string) => string;
+  statusLabel: Record<Status, string>;
+  onOpenDetail: () => void;
+}) {
+  return (
+    <View style={styles.timeline}>
+      {loading && !events.length ? (
+        <Text style={styles.tlLoading}>Loading history…</Text>
+      ) : (
+        <View style={styles.tl}>
+          {/* the rail: desktop draws it as a fading 2px line behind the nodes */}
+          <View style={styles.tlRail} />
+          {events.map((e, i) => (
+            <View key={`${e.occurredAt}-${i}`} style={styles.ev}>
+              <View style={[styles.evNode, { backgroundColor: statusColor[e.status] }]} />
+              <Text style={styles.evSub}>
+                {statusLabel[e.status]}
+                <Text style={styles.evFrom}> · {e.source === "user" ? "Updated by you" : "From your email"}</Text>
+              </Text>
+              <Text style={styles.evMeta}>{formatDate(e.occurredAt)}</Text>
+            </View>
+          ))}
+        </View>
+      )}
+      <Pressable onPress={onOpenDetail} accessibilityRole="button" accessibilityLabel="Open full details" hitSlop={8}>
+        <Text style={styles.tlOpen}>Open full details ›</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   brandRow: { flexDirection: "row", alignItems: "center", gap: space.md },
   logoShadow: {
@@ -224,4 +276,27 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
     paddingTop: 6,
   },
+
+  // desktop .timeline: recessed well, hairline border, 10px radius
+  timeline: {
+    backgroundColor: "rgba(0,0,0,0.18)",
+    borderWidth: 1,
+    borderColor: color.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginHorizontal: 9,
+    marginTop: 2,
+    marginBottom: 8,
+    gap: 4,
+  },
+  tlLoading: { color: color.textFaint, fontSize: 12, paddingVertical: 6 },
+  tl: { position: "relative", paddingLeft: 20 },
+  tlRail: { position: "absolute", left: 5, top: 10, bottom: 10, width: 2, backgroundColor: color.border2 },
+  ev: { paddingVertical: 7 },
+  evNode: { position: "absolute", left: -19, top: 11, width: 10, height: 10, borderRadius: 5, borderWidth: 2, borderColor: color.bg },
+  evSub: { color: color.text, fontSize: 13, fontWeight: "600" },
+  evFrom: { color: color.textDim, fontSize: 13, fontWeight: "500" },
+  evMeta: { color: color.textFaint, fontSize: 11, marginTop: 3 },
+  tlOpen: { color: color.blue2, fontSize: 12, fontWeight: "700", paddingVertical: 6 },
 });

@@ -2,6 +2,7 @@
 // app's dark language (tokens only — no ad-hoc colors). Deliberately no UI
 // library, matching the repo's ethos across desktop and web.
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -21,10 +22,13 @@ import { LogoMark } from "./logo";
 import { color, panel, radius, space, statusColor, statusLabel, text } from "./theme";
 import { hueFor, monogram } from "../lib/format";
 
-/** Full-bleed dark screen with the desktop's blue top glow. */
-export function Screen({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+/** The app's ground: near-black with the desktop's blue radial glow bleeding
+ *  down from the top. `safeTop` is for screens that own their whole surface
+ *  (the board, which draws its own brand header instead of a title bar). */
+export function Screen({ children, style, safeTop }: { children: ReactNode; style?: StyleProp<ViewStyle>; safeTop?: boolean }) {
+  const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.screen, style]}>
+    <View style={[styles.screen, safeTop && { paddingTop: insets.top }, style]}>
       <LinearGradient
         colors={["rgba(47,129,247,0.16)", "rgba(47,129,247,0.04)", "transparent"]}
         style={StyleSheet.absoluteFill}
@@ -53,23 +57,41 @@ export function StatusPill({ status }: { status: Status }) {
   );
 }
 
-/** Lettered company avatar with a deterministic hue (desktop's hueFor). */
-export function Avatar({ company, size = 40 }: { company: string; size?: number }) {
+/** Lettered company avatar with a deterministic hue (desktop's hueFor). With a
+ *  `ring` status it also wears the desktop's headline-status halo — the 2px
+ *  ring inset -3px from the tile (index.html `.avatar .ring`). */
+export function Avatar({ company, size = 40, ring }: { company: string; size?: number; ring?: Status }) {
   const h = hueFor(company);
   return (
-    <View
-      style={{
-        width: size,
-        height: size,
-        borderRadius: radius.sm,
-        alignItems: "center",
-        justifyContent: "center",
-        backgroundColor: `hsla(${h}, 45%, 28%, 0.55)`,
-        borderWidth: 1,
-        borderColor: `hsla(${h}, 60%, 55%, 0.35)`,
-      }}
-    >
-      <Text style={{ color: color.text, fontWeight: "700", fontSize: size * 0.38 }}>{monogram(company)}</Text>
+    <View style={{ width: size, height: size }}>
+      {ring ? (
+        <View
+          style={{
+            position: "absolute",
+            top: -3,
+            left: -3,
+            right: -3,
+            bottom: -3,
+            borderRadius: radius.sm + 3,
+            borderWidth: 2,
+            borderColor: `${statusColor[ring]}66`,
+          }}
+        />
+      ) : null}
+      <View
+        style={{
+          width: size,
+          height: size,
+          borderRadius: radius.sm,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: `hsla(${h}, 45%, 28%, 0.55)`,
+          borderWidth: 1,
+          borderColor: `hsla(${h}, 60%, 55%, 0.35)`,
+        }}
+      >
+        <Text style={{ color: color.text, fontWeight: "800", fontSize: size * 0.4 }}>{monogram(company)}</Text>
+      </View>
     </View>
   );
 }

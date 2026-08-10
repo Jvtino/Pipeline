@@ -7,11 +7,12 @@ import { useRouter } from "expo-router";
 import type { CompanyGroup, Status } from "@pipeline/contracts";
 import { useBoard } from "../../../src/api/queries";
 import { AuthError } from "../../../src/api/client";
-import { countChips, filterBoard, filterByStatus } from "../../../src/lib/board";
+import { filterBoard, filterByStatus } from "../../../src/lib/board";
 import { relativeAge } from "../../../src/lib/format";
 import { usePins, sortPinnedFirst } from "../../../src/lib/pins";
 import { hapticSelect } from "../../../src/ui/feedback";
-import { Avatar, BoardSkeleton, Button, EmptyState, ErrorState, FadeIn, Panel, Screen, StatusDot } from "../../../src/ui/components";
+import { Avatar, BoardSkeleton, Button, EmptyState, ErrorState, FadeIn, Screen, StatusDot } from "../../../src/ui/components";
+import { BrandHeader, Chevron, DesktopCard, SectionLabel, StatGrid } from "../../../src/ui/desktop";
 import { color, radius, space, statusColor, statusLabel, text } from "../../../src/ui/theme";
 
 export default function BoardScreen() {
@@ -48,13 +49,16 @@ export default function BoardScreen() {
   const offline = board.isError && !!board.data;
 
   return (
-    <Screen>
+    <Screen safeTop>
       {offline ? (
         <View style={{ backgroundColor: color.blueDeep, paddingVertical: space.xs, alignItems: "center" }}>
           <Text style={text.faint}>Can't reach the server — showing your last update</Text>
         </View>
       ) : null}
       <FadeIn style={{ paddingHorizontal: space.lg, paddingTop: space.md, gap: space.md }}>
+        {/* the desktop's sticky topbar, in phone order: brand → stats → search */}
+        <BrandHeader chipLabel={board.data!.source === "demo" ? "Demo data" : board.data!.source} />
+        <StatGrid counts={counts} active={status} onPick={setStatus} />
         <View>
           <TextInput
             style={{
@@ -86,37 +90,6 @@ export default function BoardScreen() {
             </Pressable>
           ) : null}
         </View>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
-          {countChips(counts, status).map((chip) => {
-            const active = status === chip.status;
-            return (
-              <Pressable
-                key={chip.status}
-                onPress={() => setStatus(active ? null : chip.status)}
-                accessibilityRole="button"
-                accessibilityLabel={`Filter: ${statusLabel[chip.status]}, ${chip.count}`}
-                accessibilityState={{ selected: active }}
-                hitSlop={6}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: space.xs + 2,
-                  borderRadius: radius.pill,
-                  borderWidth: 1,
-                  borderColor: active ? statusColor[chip.status] : color.border,
-                  backgroundColor: active ? `${statusColor[chip.status]}22` : color.panel,
-                  paddingHorizontal: space.md,
-                  paddingVertical: space.xs + 1,
-                }}
-              >
-                <StatusDot status={chip.status} size={7} />
-                <Text style={[text.faint, active && { color: statusColor[chip.status] }]}>
-                  {statusLabel[chip.status]} {chip.count}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
       </FadeIn>
       <FlatList
         data={groups}
@@ -141,16 +114,24 @@ export default function BoardScreen() {
             </View>
           )
         }
-        renderItem={({ item }) => (
-          <CompanyCard
-            group={item}
-            isPinned={pinned.has(item.company)}
-            onTogglePin={(company) => {
-              hapticSelect();
-              toggle(company);
-            }}
-            onOpen={(id) => router.push(`/(app)/application/${encodeURIComponent(id)}`)}
-          />
+        renderItem={({ item, index }) => (
+          <>
+            {/* desktop's section rules: pinned cards sit under their own label,
+                everything else under a dimmed one */}
+            {index === 0 && pinned.has(item.company) ? <SectionLabel>⤒ Pinned</SectionLabel> : null}
+            {index > 0 && !pinned.has(item.company) && pinned.has(groups[index - 1]!.company) ? (
+              <SectionLabel>All companies</SectionLabel>
+            ) : null}
+            <CompanyCard
+              group={item}
+              isPinned={pinned.has(item.company)}
+              onTogglePin={(company) => {
+                hapticSelect();
+                toggle(company);
+              }}
+              onOpen={(id) => router.push(`/(app)/application/${encodeURIComponent(id)}`)}
+            />
+          </>
         )}
       />
       <Pressable
@@ -194,62 +175,69 @@ function CompanyCard({
   // A fallback group's "company" is a shared ATS name — pinning is keyed by
   // company, so it would pin every record relayed through that platform.
   const pinnable = !group.applications[0]?.platformFallback;
+  // desktop's HEADLINE_ORDER: the most exciting status wears the avatar ring
+  const headline = (["offer", "interview", "applied", "cancelled", "rejected"] as Status[]).find((s) => distinct.includes(s));
   return (
-    <Panel style={[{ padding: 0, overflow: "hidden" }, isPinned && { borderColor: color.border2 }]}>
+    <DesktopCard pinned={isPinned}>
       <Pressable
         onLongPress={pinnable ? () => onTogglePin(group.company) : undefined}
         delayLongPress={350}
         accessibilityRole="button"
         accessibilityLabel={pinnable ? `${group.company}. Long press to ${isPinned ? "unpin" : "pin"}.` : group.company}
-        style={{ flexDirection: "row", alignItems: "center", gap: space.md, padding: space.lg }}
+        // desktop .chead: 15px/16px padding, 12px gap
+        style={{ flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: 16, paddingVertical: 15 }}
       >
-        <Avatar company={group.company} />
-        <View style={{ flex: 1 }}>
-          <Text style={[text.base, { fontWeight: "600" }]} numberOfLines={1}>
+        <Avatar company={group.company} ring={headline} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          {/* desktop .cname: 15.5px / 720 weight / -0.2 tracking */}
+          <Text style={{ color: color.text, fontSize: 15.5, fontWeight: "700", letterSpacing: -0.2 }} numberOfLines={1}>
             {isPinned ? "⤒ " : ""}
             {group.company}
           </Text>
-          <Text style={text.faint} numberOfLines={1}>
+          <Text style={{ color: color.textDim, fontSize: 12, marginTop: 2 }} numberOfLines={1}>
             {group.applications.length === 1 ? "1 position" : `${group.applications.length} positions`}
           </Text>
         </View>
-        <View style={{ flexDirection: "row", gap: space.xs }}>
+        <View style={{ flexDirection: "row", gap: 4 }}>
           {distinct.map((s) => (
             <StatusDot key={s} status={s} size={7} />
           ))}
         </View>
       </Pressable>
-      {group.applications.map((a) => (
-        <Pressable
-          key={a.threadId}
-          onPress={() => onOpen(a.threadId)}
-          accessibilityRole="button"
-          accessibilityLabel={`${a.role} at ${group.company}, ${statusLabel[a.status]}`}
-          style={({ pressed }) => [
-            {
-              flexDirection: "row",
-              alignItems: "center",
-              gap: space.md,
-              paddingHorizontal: space.lg,
-              paddingVertical: space.md,
-              borderTopWidth: 1,
-              borderTopColor: color.border,
-            },
-            pressed && { backgroundColor: color.elev },
-          ]}
-        >
-          <StatusDot status={a.status} />
-          <View style={{ flex: 1 }}>
-            <Text style={text.base} numberOfLines={1}>
-              {a.role}
-            </Text>
-            <Text style={text.faint}>
-              {statusLabel[a.status]} · {relativeAge(a.lastActivity)}
-            </Text>
-          </View>
-          <Text style={[text.faint, { fontSize: 18 }]}>›</Text>
-        </Pressable>
-      ))}
-    </Panel>
+      {/* desktop .roles: rows sit in their own bordered well, 11px gaps */}
+      <View style={{ borderTopWidth: 1, borderTopColor: color.border, paddingHorizontal: 8, paddingTop: 5, paddingBottom: 9 }}>
+        {group.applications.map((a) => (
+          <Pressable
+            key={a.threadId}
+            onPress={() => onOpen(a.threadId)}
+            accessibilityRole="button"
+            accessibilityLabel={`${a.role} at ${group.company}, ${statusLabel[a.status]}`}
+            // desktop .role: 48px tall, 11px gap, 11px radius, tinted on press
+            style={({ pressed }) => [
+              {
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 11,
+                height: 48,
+                paddingHorizontal: 9,
+                borderRadius: 11,
+              },
+              pressed && { backgroundColor: "rgba(255,255,255,0.035)" },
+            ]}
+          >
+            <StatusDot status={a.status} size={9} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              {/* desktop .rtitle: 14px / 600, single line */}
+              <Text style={{ color: color.text, fontSize: 14, fontWeight: "600" }} numberOfLines={1}>
+                {a.role}
+              </Text>
+            </View>
+            {/* desktop .when: 11.5px faint, right-aligned before the caret */}
+            <Text style={{ color: color.textFaint, fontSize: 11.5 }}>{relativeAge(a.lastActivity)}</Text>
+            <Chevron />
+          </Pressable>
+        ))}
+      </View>
+    </DesktopCard>
   );
 }

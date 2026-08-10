@@ -1,0 +1,227 @@
+// The desktop app's own furniture, translated to a phone.
+//
+// These components exist to make the phone READ as Pipeline-the-desktop-app:
+// the brand header with its live sync chip, the six stat tiles, the top-lit
+// card surface, the 48px role row. Measurements come straight from
+// index.html's stylesheet (noted per component) rather than being re-invented,
+// because "resembles the desktop" is the requirement — not "is inspired by".
+import type { ReactNode } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import type { Board, Status } from "@pipeline/contracts";
+import { LogoMark } from "./logo";
+import { StatusDot } from "./components";
+import { color, radius, space, statusColor, text } from "./theme";
+
+/* ---------------------------------------------------------------------------
+   BRAND HEADER — desktop `header.top`: 42px logo, 19px/700 title with a -0.2
+   letter-spacing, 12.5px dim tagline, and the sync "chip" (pill, 1px border,
+   glowing 7px dot).
+   ------------------------------------------------------------------------- */
+export function BrandHeader({ chipLabel, onChipPress }: { chipLabel: string; onChipPress?: () => void }) {
+  return (
+    <View style={styles.brandRow}>
+      <View style={styles.logoShadow}>
+        <LogoMark size={38} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={styles.brandTitle}>Pipeline</Text>
+        {/* the desktop's own shorter phrasing (its window title) — the full
+            "straight from your inbox" line doesn't fit beside the sync chip */}
+        <Text style={styles.brandTagline} numberOfLines={1}>
+          Job applications from your inbox
+        </Text>
+      </View>
+      <Pressable
+        onPress={onChipPress}
+        disabled={!onChipPress}
+        accessibilityRole={onChipPress ? "button" : undefined}
+        accessibilityLabel={`Source: ${chipLabel}`}
+        hitSlop={8}
+        style={({ pressed }) => [styles.chip, pressed && { borderColor: color.blue }]}
+      >
+        <View style={styles.chipDot} />
+        <Text style={styles.chipText} numberOfLines={1}>
+          {chipLabel}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   STAT TILES — desktop `.stats`: six tiles, big status-coloured number
+   (27px/760, -0.5 tracking) over a dot+label line; the active one takes a blue
+   border and glow. The desktop drops to 2 columns under 760px; a phone gets 3,
+   so all six stay visible without pushing the board off-screen.
+   ------------------------------------------------------------------------- */
+export interface StatTile {
+  key: Status | "all";
+  n: number;
+  label: string;
+}
+
+/** Desktop's tile order and labels (renderStats in index.html). */
+export function statTiles(counts: Board["counts"]): StatTile[] {
+  return [
+    { key: "all", n: counts.total, label: "Total" },
+    { key: "applied", n: counts.applied, label: "Active" },
+    { key: "interview", n: counts.interview, label: "Interview" },
+    { key: "offer", n: counts.offer, label: "Offers" },
+    { key: "rejected", n: counts.rejected, label: "Rejected" },
+    { key: "cancelled", n: counts.cancelled, label: "Cancelled" },
+  ];
+}
+
+export function StatGrid({
+  counts,
+  active,
+  onPick,
+}: {
+  counts: Board["counts"];
+  active: Status | null;
+  onPick: (status: Status | null) => void;
+}) {
+  return (
+    <View style={styles.statGrid}>
+      {statTiles(counts).map((t) => {
+        const isActive = t.key === "all" ? active === null : active === t.key;
+        return (
+          <Pressable
+            key={t.key}
+            onPress={() => onPick(t.key === "all" ? null : (t.key as Status))}
+            accessibilityRole="button"
+            accessibilityLabel={`${t.label}, ${t.n}`}
+            accessibilityState={{ selected: isActive }}
+            style={({ pressed }) => [styles.stat, isActive && styles.statActive, pressed && { opacity: 0.75 }]}
+          >
+            <Text style={[styles.statN, { color: t.key === "all" ? color.text : statusColor[t.key as Status] }]}>{t.n}</Text>
+            <View style={styles.statLabelRow}>
+              {t.key !== "all" ? <StatusDot status={t.key as Status} size={7} /> : null}
+              <Text style={styles.statLabel} numberOfLines={1}>
+                {t.label}
+              </Text>
+            </View>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   CARD — desktop `.card`: 16px radius, hairline border, and the top-lit
+   gradient (rgba(255,255,255,.03) → transparent) that gives every surface its
+   lift. Pinned cards take the blue-tinted border.
+   ------------------------------------------------------------------------- */
+export function DesktopCard({ children, pinned, style }: { children: ReactNode; pinned?: boolean; style?: object }) {
+  return (
+    <View style={[styles.card, pinned && styles.cardPinned, style]}>
+      <LinearGradient
+        colors={["rgba(255,255,255,0.035)", "rgba(255,255,255,0)"]}
+        style={StyleSheet.absoluteFill}
+        start={{ x: 0.5, y: 0 }}
+        end={{ x: 0.5, y: 1 }}
+      />
+      {children}
+    </View>
+  );
+}
+
+/** Desktop `.chev` — the disclosure caret on every role row, rotating when open. */
+export function Chevron({ open }: { open?: boolean }) {
+  return (
+    <Text style={[styles.chev, open && { transform: [{ rotate: "90deg" }] }]} accessibilityElementsHidden importantForAccessibility="no">
+      ›
+    </Text>
+  );
+}
+
+/** Desktop `.seclabel` — the uppercase section rule above pinned cards. */
+export function SectionLabel({ children }: { children: ReactNode }) {
+  return <Text style={styles.secLabel}>{children}</Text>;
+}
+
+const styles = StyleSheet.create({
+  brandRow: { flexDirection: "row", alignItems: "center", gap: space.md },
+  logoShadow: {
+    borderRadius: 11,
+    shadowColor: color.blue,
+    shadowOpacity: 0.4,
+    shadowRadius: 9,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 6,
+  },
+  brandTitle: { color: color.text, fontSize: 19, fontWeight: "700", letterSpacing: -0.2 },
+  brandTagline: { color: color.textDim, fontSize: 12.5, marginTop: 1 },
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: color.border2,
+    backgroundColor: "rgba(255,255,255,0.03)",
+    maxWidth: 118,
+  },
+  chipDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: color.blue2,
+    shadowColor: color.blue2,
+    shadowOpacity: 0.9,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 0 },
+  },
+  chipText: { color: color.textDim, fontSize: 12.5, fontWeight: "600", flexShrink: 1 },
+
+  statGrid: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  stat: {
+    // three per row, with the two gaps shared out
+    width: `${100 / 3}%`,
+    flexGrow: 1,
+    flexBasis: 0,
+    minWidth: 96,
+    borderWidth: 1,
+    borderColor: color.border,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    backgroundColor: "rgba(255,255,255,0.035)",
+  },
+  statActive: {
+    borderColor: color.blue,
+    shadowColor: color.blue,
+    shadowOpacity: 0.35,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+  },
+  statN: { fontSize: 25, fontWeight: "800", letterSpacing: -0.5, lineHeight: 27 },
+  statLabelRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 7 },
+  statLabel: { color: color.textDim, fontSize: 12, fontWeight: "600", flexShrink: 1 },
+
+  card: {
+    borderWidth: 1,
+    borderColor: color.border,
+    borderRadius: radius.md,
+    overflow: "hidden",
+    backgroundColor: "transparent",
+  },
+  cardPinned: { borderColor: "rgba(47,129,247,0.32)" },
+
+  chev: { color: color.textFaint, fontSize: 18, lineHeight: 20 },
+
+  secLabel: {
+    color: color.textDim,
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 1,
+    textTransform: "uppercase",
+    paddingHorizontal: 2,
+    paddingTop: 6,
+  },
+});

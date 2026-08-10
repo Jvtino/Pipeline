@@ -1,6 +1,6 @@
 // The board: the desktop's brand header and six stat tiles over server-grouped
 // company cards. The tiles filter; search filters; a role row expands its
-// timeline in place; long-press pins a company to the top (device-local).
+// history in an island; long-press pins a company to the top (device-local).
 // Offline shows the persisted cache + a banner.
 import { useMemo, useState } from "react";
 import { FlatList, Pressable, RefreshControl, Text, View } from "react-native";
@@ -13,7 +13,17 @@ import { formatDate, relativeAge } from "../../../src/lib/format";
 import { usePins, sortPinnedFirst } from "../../../src/lib/pins";
 import { hapticSelect } from "../../../src/ui/feedback";
 import { Avatar, BoardSkeleton, Button, EmptyState, ErrorState, FadeIn, Screen, StatusDot } from "../../../src/ui/components";
-import { BrandHeader, Chevron, DesktopCard, InlineTimeline, SearchField, SectionLabel, StatGrid } from "../../../src/ui/desktop";
+import {
+  BrandHeader,
+  Chevron,
+  DesktopCard,
+  RoleIsland,
+  SearchField,
+  SectionLabel,
+  StatGrid,
+  TimelineRows,
+  TimelineWell,
+} from "../../../src/ui/desktop";
 import { color, space, statusLabel, text } from "../../../src/ui/theme";
 
 export default function BoardScreen() {
@@ -22,13 +32,10 @@ export default function BoardScreen() {
   const { pinned, isLoaded: pinsLoaded, toggle } = usePins();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<Status | null>(null);
-  // Which role's timeline is open, held HERE rather than inside the card.
-  // FlatList unmounts cells that scroll out of its window, so per-card state
-  // silently resets — and the list has already recorded the taller expanded
-  // height, so the remounted collapsed cell yanks everything below it upward.
-  // One id at the list level survives recycling. (The desktop is single-open
-  // per card; one open row overall is the same rule on a one-column phone.)
-  const [openThread, setOpenThread] = useState<string | null>(null);
+  // Which role's history is open. It lives at the list level, not inside a
+  // card: FlatList unmounts cells that scroll out of its window, so per-card
+  // state silently resets — and the island has to outlive its card anyway.
+  const [open, setOpen] = useState<{ threadId: string; company: string; role: string; status: Status; firstSeen: string; lastActivity: string } | null>(null);
   // The list's own inner width, so the grid can do the desktop's auto-fill
   // arithmetic instead of assuming a phone. 0 until first layout.
   const [listWidth, setListWidth] = useState(0);
@@ -114,13 +121,21 @@ export default function BoardScreen() {
                     group={g}
                     compact={columns > 1}
                     isPinned={pinned.has(g.company)}
-                    openThread={openThread}
-                    onToggleThread={(id) => setOpenThread((cur) => (cur === id ? null : id))}
+                    openThread={open?.threadId ?? null}
+                    onOpenRole={(a) =>
+                      setOpen({
+                        threadId: a.threadId,
+                        company: g.company,
+                        role: a.role,
+                        status: a.status,
+                        firstSeen: a.firstSeen,
+                        lastActivity: a.lastActivity,
+                      })
+                    }
                     onTogglePin={(company) => {
                       hapticSelect();
                       toggle(company);
                     }}
-                    onOpen={(id) => router.push(`/(app)/application/${encodeURIComponent(id)}`)}
                   />
                 </View>
               ))}
@@ -154,45 +169,58 @@ export default function BoardScreen() {
       >
         <Text style={{ color: color.white, fontSize: 28, lineHeight: 30, fontWeight: "600" }}>＋</Text>
       </Pressable>
+      {open ? (
+        <RoleHistoryIsland
+          key={open.threadId}
+          record={open}
+          onClose={() => setOpen(null)}
+          onOpenDetail={() => {
+            const id = open.threadId;
+            setOpen(null);
+            router.push(`/(app)/application/${encodeURIComponent(id)}`);
+          }}
+        />
+      ) : null}
     </Screen>
   );
 }
 
-/** One role's recorded history, fetched only once its row is opened. Falls back
- *  to the record's own last status so a served-but-empty history still says
- *  something — but only once the fetch has actually landed. Inventing a row
- *  while it's in flight would print "From your email" over a guess, and get it
- *  wrong outright for a hand-added position. */
-function RoleTimeline({
-  threadId,
-  fallbackStatus,
-  fallbackDate,
-  fallbackManual,
-  compact,
-  onOpen,
+/** The desktop's island, filled with one role's recorded history. The events
+ *  fetch starts when the island opens, and nothing is invented while it's in
+ *  flight — a placeholder row would print "From your email" over a guess. */
+function RoleHistoryIsland({
+  record,
+  onClose,
+  onOpenDetail,
 }: {
-  threadId: string;
-  fallbackStatus: Status;
-  fallbackDate: string;
-  fallbackManual: boolean;
-  compact?: boolean;
-  onOpen: (threadId: string) => void;
+  record: { threadId: string; company: string; role: string; status: Status; firstSeen: string; lastActivity: string };
+  onClose: () => void;
+  onOpenDetail: () => void;
 }) {
-  const events = useEvents(threadId);
-  const rows = !events.data
-    ? []
-    : events.data.events.length
-      ? events.data.events.map((e) => ({ status: e.status as Status, occurredAt: e.occurredAt, source: e.source }))
-      : [{ status: fallbackStatus, occurredAt: fallbackDate, source: fallbackManual ? "user" : "sync" }];
+  const events = useEvents(record.threadId);
+  const rows = events.data?.events.map((e) => ({ status: e.status as Status, occurredAt: e.occurredAt, source: e.source })) ?? [];
   return (
-    <InlineTimeline
-      events={rows}
-      loading={events.isPending}
-      compact={compact}
-      formatDate={formatDate}
-      statusLabel={statusLabel}
-      onOpenDetail={() => onOpen(threadId)}
-    />
+    <RoleIsland
+      visible
+      company={record.company}
+      role={record.role}
+      status={record.status}
+      statusLabel={statusLabel[record.status]}
+      // the desktop's `.detail-actions` line
+      footer={`First seen ${formatDate(record.firstSeen)} · last activity ${formatDate(record.lastActivity)}`}
+      onClose={onClose}
+      onOpenDetail={onOpenDetail}
+    >
+      <TimelineWell style={{ marginHorizontal: 0, marginTop: 0, marginBottom: 0 }}>
+        {rows.length ? (
+          <TimelineRows events={rows} formatDate={formatDate} statusLabel={statusLabel} />
+        ) : (
+          <Text style={[text.faint, { color: color.textDim }]}>
+            {events.isError ? "Couldn't load the history." : events.data ? "No history recorded yet." : "Loading history…"}
+          </Text>
+        )}
+      </TimelineWell>
+    </RoleIsland>
   );
 }
 
@@ -201,9 +229,8 @@ function CompanyCard({
   isPinned,
   compact,
   openThread,
-  onToggleThread,
+  onOpenRole,
   onTogglePin,
-  onOpen,
 }: {
   group: CompanyGroup;
   isPinned: boolean;
@@ -211,10 +238,10 @@ function CompanyCard({
    *  side-by-side header doesn't survive that, so the mark moves above the name
    *  and the role rows stack their age under the title. Same parts, restacked. */
   compact?: boolean;
+  /** The role whose island is open — its row stays lit while it is. */
   openThread: string | null;
-  onToggleThread: (threadId: string) => void;
+  onOpenRole: (a: CompanyGroup["applications"][number]) => void;
   onTogglePin: (company: string) => void;
-  onOpen: (threadId: string) => void;
 }) {
   // one dot per distinct status, board order — the company's story at a glance
   const distinct = [...new Set(group.applications.map((a) => a.status))];
@@ -282,10 +309,9 @@ function CompanyCard({
         {group.applications.map((a) => (
           <View key={a.threadId}>
             <Pressable
-              onPress={() => onToggleThread(a.threadId)}
+              onPress={() => onOpenRole(a)}
               accessibilityRole="button"
-              accessibilityLabel={`${a.role} at ${group.company}, ${statusLabel[a.status]}`}
-              accessibilityState={{ expanded: openThread === a.threadId }}
+              accessibilityLabel={`${a.role} at ${group.company}, ${statusLabel[a.status]}. Open its history.`}
               // desktop .role: 48px tall, 11px gap, 11px radius, tinted on press
               style={({ pressed }) => [
                 {
@@ -325,18 +351,8 @@ function CompanyCard({
                   {relativeAge(a.lastActivity)}
                 </Text>
               )}
-              <Chevron open={openThread === a.threadId} />
+              <Chevron />
             </Pressable>
-            {openThread === a.threadId ? (
-              <RoleTimeline
-                threadId={a.threadId}
-                fallbackStatus={a.status}
-                fallbackDate={a.lastActivity}
-                fallbackManual={a.manual === true}
-                compact={compact}
-                onOpen={onOpen}
-              />
-            ) : null}
           </View>
         ))}
       </View>

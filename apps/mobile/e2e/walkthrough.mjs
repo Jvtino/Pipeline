@@ -96,13 +96,21 @@ try {
   await page.getByLabel(/^Total, \d+$/).first().click();
   await page.waitForTimeout(700);
 
-  // --- the card's signature move: a role opens in place ---------------------
+  // --- a role's history opens as the desktop's island -----------------------
+  await page.getByLabel(/Product Designer at Acme Robotics/).first().click();
+  await page.waitForTimeout(1000);
+  await shot("02-island");
+  check("a role opens its history in an island", (await page.getByText("Open full details").count()) > 0);
+  check("the island names the record it is about", (await page.getByText("Product Designer", { exact: true }).count()) > 0);
+  check("and says when it was first seen", (await page.getByText(/First seen .* · last activity /).count()) > 0);
+  // tapping the scrim puts it away
+  await page.getByLabel(/^Close .* history$/).first().click({ position: { x: 10, y: 10 } });
+  await page.waitForTimeout(700);
+  check("the scrim closes it", (await page.getByText("Open full details").count()) === 0);
   await page.getByLabel(/Product Designer at Acme Robotics/).first().click();
   await page.waitForTimeout(900);
-  await shot("02-inline-timeline");
-  check("the timeline opens inside the card", (await page.getByText("Open full details").count()) > 0);
 
-  // --- detail, reached from the timeline's own link -------------------------
+  // --- detail, reached from the island's own link ---------------------------
   await page.getByText("Open full details").first().click();
   await page.waitForTimeout(1300);
   await shot("03-detail");

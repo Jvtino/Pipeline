@@ -5,9 +5,13 @@
 // card surface, the 48px role row. Measurements come straight from
 // index.html's stylesheet (noted per component) rather than being re-invented,
 // because "resembles the desktop" is the requirement — not "is inspired by".
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  Animated,
+  Easing,
+  Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -17,10 +21,11 @@ import {
   type TextStyle,
   type ViewStyle,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import type { Board, Status } from "@pipeline/contracts";
 import { LogoMark } from "./logo";
-import { StatusDot } from "./components";
+import { Avatar, StatusDot, useReduceMotion } from "./components";
 // the tile list itself is pure (and unit-tested) — this file only dresses it
 import { statTiles } from "../lib/board";
 import { accent, color, radius, space, statusColor } from "./theme";
@@ -296,42 +301,142 @@ export function TimelineNote({ title, body, meta }: { title: string; body?: stri
   );
 }
 
-export function InlineTimeline({
-  events,
-  loading,
-  compact,
-  formatDate,
-  statusLabel,
-  onOpenDetail,
-}: {
-  /** Empty while the fetch is in flight — the caller must not substitute a
-   *  placeholder event, or the well shows invented history as fact. */
-  events: TimelineEvent[];
-  loading?: boolean;
-  /** Inside a grid column the well has half a phone to live in, so it gives up
-   *  the inset the desktop can afford. */
-  compact?: boolean;
-  formatDate: (iso: string) => string;
-  statusLabel: Record<Status, string>;
-  onOpenDetail: () => void;
-}) {
+/** Desktop `.pill` — a status as a LABEL. The stage control (`.pill.statbtn`)
+ *  is the same shape wearing a caret; the caret is the affordance, so a pill
+ *  without one is deliberately not a button. */
+export function StatusBadge({ status, label }: { status: Status; label: string }) {
   return (
-    <TimelineWell style={compact ? styles.timelineCompact : undefined}>
-      {!events.length ? (
-        <Text style={styles.tlLoading}>{loading ? "Loading history…" : "No history recorded yet."}</Text>
-      ) : (
-        <TimelineRows events={events} formatDate={formatDate} statusLabel={statusLabel} />
-      )}
+    <View style={[styles.badge, { borderColor: `${statusColor[status]}4d`, backgroundColor: `${statusColor[status]}1f` }]}>
+      <StatusDot status={status} size={8} />
+      <Text style={[styles.badgeText, { color: statusColor[status] }]}>{label}</Text>
+    </View>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   ISLAND — desktop `.application-overlay` + `.app-island`: a role's history
+   drops from the top of the screen over a dimmed board. 20px radius, a lifted
+   gradient surface, a big soft shadow, and the desktop's own entrance —
+   `translateY(-12px) scale(.97)` easing out over 420ms with the content
+   arriving a beat later.
+
+   This replaced expanding the timeline inside the card. That worked when a card
+   was the full width of the phone; once the board became a grid, the well had
+   half a phone to live in and the history came out cramped. The island is the
+   desktop's answer to exactly that, and it is where the desktop puts a record's
+   detail anyway.
+   ------------------------------------------------------------------------- */
+export function RoleIsland({
+  visible,
+  company,
+  role,
+  status,
+  statusLabel,
+  footer,
+  onClose,
+  onOpenDetail,
+  children,
+}: {
+  visible: boolean;
+  company: string;
+  role: string;
+  status: Status;
+  statusLabel: string;
+  /** The desktop's `.detail-actions` line — first seen, last activity. */
+  footer?: string;
+  onClose: () => void;
+  onOpenDetail: () => void;
+  children: ReactNode;
+}) {
+  const reduce = useReduceMotion();
+  const insets = useSafeAreaInsets();
+  const enter = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!visible) return;
+    enter.setValue(reduce ? 1 : 0);
+    if (reduce) return;
+    Animated.timing(enter, {
+      toValue: 1,
+      duration: 420,
+      // the desktop's own curve: cubic-bezier(.16, 1, .3, 1)
+      easing: Easing.bezier(0.16, 1, 0.3, 1),
+      useNativeDriver: true,
+    }).start();
+  }, [visible, reduce, enter]);
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      {/* desktop `.application-overlay`: the board stays visible underneath,
+          only dimmed. RN has no cheap backdrop blur, so the scrim carries a
+          little more of the separation than the desktop's .30 does. */}
       <Pressable
-        onPress={onOpenDetail}
+        style={[styles.islandScrim, { paddingTop: insets.top + 56, paddingBottom: insets.bottom + 14 }]}
+        onPress={onClose}
         accessibilityRole="button"
-        accessibilityLabel="Open full details"
-        hitSlop={8}
-        style={styles.tlOpenHit}
+        accessibilityLabel={`Close ${role} history`}
       >
-        <Text style={styles.tlOpen}>Open full details ›</Text>
+        <Animated.View
+          style={[
+            styles.island,
+            {
+              opacity: enter,
+              transform: [
+                { translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [-12, 0] }) },
+                { scale: enter.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) },
+              ],
+            },
+          ]}
+        >
+          {/* swallow taps on the island itself — only the scrim closes */}
+          <Pressable onPress={() => {}} style={{ flexShrink: 1 }}>
+            {/* desktop `.detail-hero` */}
+            <View style={styles.islandHero}>
+              <Avatar company={company} size={44} ring={status} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.islandCompany} numberOfLines={1}>
+                  {company}
+                </Text>
+                <Text style={styles.islandRole} numberOfLines={2}>
+                  {role}
+                </Text>
+              </View>
+              {/* desktop `.island-close` */}
+              <Pressable
+                onPress={onClose}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                hitSlop={10}
+                style={({ pressed }) => [styles.iconBtn, pressed && { borderColor: color.blue }]}
+              >
+                <Text style={styles.iconBtnGlyph}>✕</Text>
+              </Pressable>
+            </View>
+            <View style={styles.islandMeta}>
+              <StatusBadge status={status} label={statusLabel} />
+              {footer ? (
+                <Text style={styles.islandFooter} numberOfLines={2}>
+                  {footer}
+                </Text>
+              ) : null}
+            </View>
+            {/* desktop `.app-island-body` — scrolls if the history is long */}
+            <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={styles.islandBody}>
+              {children}
+              <Pressable
+                onPress={onOpenDetail}
+                accessibilityRole="button"
+                accessibilityLabel="Open full details"
+                hitSlop={8}
+                style={styles.tlOpenHit}
+              >
+                <Text style={styles.tlOpen}>Open full details ›</Text>
+              </Pressable>
+            </ScrollView>
+          </Pressable>
+        </Animated.View>
       </Pressable>
-    </TimelineWell>
+    </Modal>
   );
 }
 
@@ -657,7 +762,6 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     gap: 4,
   },
-  timelineCompact: { marginHorizontal: 2, paddingHorizontal: 9 },
   tlLoading: { color: color.textFaint, fontSize: 12, paddingVertical: 6 },
   tl: { paddingLeft: 20 },
   // the rail reads as structure, so it needs the 3:1 non-text contrast the
@@ -717,6 +821,56 @@ const styles = StyleSheet.create({
     borderTopColor: color.border,
     paddingTop: 14,
   },
+  // desktop .pill, as a label rather than a control (no caret)
+  badge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    alignSelf: "flex-start",
+    borderWidth: 1,
+    borderRadius: radius.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  badgeText: { fontSize: 11.5, fontWeight: "700" },
+
+  // desktop .application-overlay: dims the board, anchors the island to the top
+  islandScrim: { flex: 1, backgroundColor: "rgba(3,5,9,0.6)", paddingHorizontal: 14, justifyContent: "flex-start" },
+  // desktop .app-island: 20px radius, lifted surface, deep shadow
+  island: {
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.16)",
+    borderRadius: 20,
+    backgroundColor: color.elev,
+    overflow: "hidden",
+    shadowColor: "#000",
+    shadowOpacity: 0.58,
+    shadowRadius: 40,
+    shadowOffset: { width: 0, height: 24 },
+    elevation: 16,
+  },
+  // desktop .detail-hero: 18px padding, avatar + title block + close
+  islandHero: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 18, paddingTop: 18 },
+  // desktop .detail-titleline h2 at 23px; a phone takes 20 so a long name fits
+  islandCompany: { color: color.text, fontSize: 20, fontWeight: "700", letterSpacing: -0.35, lineHeight: 24 },
+  // desktop .detail-role: 13.5px / 650 dim
+  islandRole: { color: color.textDim, fontSize: 13.5, fontWeight: "600", marginTop: 4, lineHeight: 18 },
+  islandMeta: { paddingHorizontal: 18, paddingTop: 12, gap: 7 },
+  islandFooter: { color: color.textFaint, fontSize: 11.5, lineHeight: 16 },
+  islandBody: { paddingHorizontal: 18, paddingBottom: 18, paddingTop: 12 },
+  // desktop .iconbtn: 32px square, 10px radius
+  iconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: color.border,
+    backgroundColor: "rgba(255,255,255,0.025)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  iconBtnGlyph: { color: color.textDim, fontSize: 14, lineHeight: 16 },
+
   // desktop .modal h2 / .modal p
   modalTitle: { color: color.text, fontSize: 18, fontWeight: "700", lineHeight: 23 },
   modalSub: { color: color.textDim, fontSize: 13.5, lineHeight: 19 },

@@ -4,15 +4,17 @@
 // interview), the ≤600-char snippet, and message previews with attachment
 // metadata + open-in-mailbox links. The record itself comes from the board
 // cache — no extra fetch for the header.
+import { useState } from "react";
 import { Linking, Pressable, ScrollView, Text, View } from "react-native";
 import { Stack, useLocalSearchParams } from "expo-router";
-import { STATUSES, type Application, type Status } from "@pipeline/contracts";
+import type { Application, Status } from "@pipeline/contracts";
 import { useBoard, useEvents, useMessages } from "../../../src/api/queries";
 import { useOverrideStatus } from "../../../src/api/mutations";
 import { daysUntil, localToday, parseInterview, untilLabel } from "../../../src/lib/calendar";
 import { formatDate, senderName } from "../../../src/lib/format";
-import { Avatar, EmptyState, FadeIn, Label, Panel, Screen, StatusDot, StatusPill } from "../../../src/ui/components";
-import { color, radius, space, statusColor, statusLabel, text } from "../../../src/ui/theme";
+import { Avatar, EmptyState, FadeIn, Label, Panel, Screen, StatusDot } from "../../../src/ui/components";
+import { StatusMenu, StatusPillButton } from "../../../src/ui/statusmenu";
+import { color, space, statusColor, statusLabel, text } from "../../../src/ui/theme";
 
 const open = (url: string) => void Linking.openURL(url).catch(() => {});
 
@@ -28,6 +30,7 @@ export default function ApplicationDetail() {
   const events = useEvents(threadId);
   const messages = useMessages(threadId);
   const override = useOverrideStatus();
+  const [menuOpen, setMenuOpen] = useState(false);
 
   if (!app) {
     return (
@@ -43,57 +46,29 @@ export default function ApplicationDetail() {
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xxl }}>
         <InterviewSoonBanner app={app} />
         <Panel style={{ flexDirection: "row", alignItems: "center", gap: space.lg }}>
-          <Avatar company={app.company} size={52} />
+          <Avatar company={app.company} size={52} ring={app.status} />
           <View style={{ flex: 1, gap: space.xs }}>
             <Text style={[text.title]} numberOfLines={2}>
               {app.role}
             </Text>
             <Text style={text.dim}>{app.company}</Text>
-            <StatusPill status={app.status} />
+            {/* desktop: the status pill IS the stage control */}
+            <StatusPillButton
+              status={app.status}
+              overridden={app.overridden}
+              disabled={override.isPending}
+              onPress={() => setMenuOpen(true)}
+            />
           </View>
         </Panel>
 
-        <Panel style={{ gap: space.sm }}>
-          <Label>Move stage</Label>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
-            {STATUSES.map((s) => {
-              const active = app.status === s;
-              return (
-                <Pressable
-                  key={s}
-                  disabled={active || override.isPending}
-                  onPress={() => override.mutate({ threadId, status: s })}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Set status to ${statusLabel[s]}`}
-                  accessibilityState={{ selected: active, disabled: active || override.isPending }}
-                  hitSlop={6}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: space.xs + 2,
-                    borderRadius: radius.pill,
-                    borderWidth: 1,
-                    borderColor: active ? statusColor[s] : color.border,
-                    backgroundColor: active ? `${statusColor[s]}22` : color.elev,
-                    paddingHorizontal: space.md,
-                    paddingVertical: space.xs + 1,
-                    opacity: override.isPending && !active ? 0.5 : 1,
-                  }}
-                >
-                  <StatusDot status={s} size={7} />
-                  <Text style={[text.faint, active && { color: statusColor[s] }]}>{statusLabel[s]}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          {override.isError ? (
+        {/* the stage control now lives on the pill above; only its
+            consequences need saying here */}
+        {override.isError ? (
+          <Panel>
             <Text style={[text.faint, { color: statusColor.rejected }]}>Couldn't save — check your connection and try again.</Text>
-          ) : app.overridden ? (
-            <Text style={text.faint}>This stage is your call — email syncs can't change it back.</Text>
-          ) : (
-            <Text style={text.faint}>Your choice sticks — future email syncs can't change it back.</Text>
-          )}
-        </Panel>
+          </Panel>
+        ) : null}
 
         <Panel style={{ gap: 0 }}>
           <Label style={{ marginBottom: space.sm }}>Timeline</Label>
@@ -167,6 +142,16 @@ export default function ApplicationDetail() {
 
         {app.manual ? <Text style={[text.faint, { textAlign: "center" }]}>Added by hand — no email thread attached.</Text> : null}
       </ScrollView>
+      <StatusMenu
+        visible={menuOpen}
+        current={app.status}
+        busy={override.isPending}
+        onClose={() => setMenuOpen(false)}
+        onPick={(s) => {
+          setMenuOpen(false);
+          if (s !== app.status) override.mutate({ threadId, status: s });
+        }}
+      />
     </Screen>
   );
 }

@@ -1,6 +1,21 @@
 // The mobile theme IS the tokens package — this module just adds RN-specific
 // derivations. Styling rule: if a value isn't a token, it isn't in the design.
-import { color, statusColor, statusLabel, radius, space, font, shadow, STATUSES } from "@pipeline/tokens";
+import { color as desktopColor, statusColor, statusLabel, radius, space, font, shadow, STATUSES } from "@pipeline/tokens";
+
+/** One deliberate departure from the desktop palette.
+ *
+ *  `--text-faint` is `#61708a`, which measures **3.74–3.98:1** against every
+ *  surface in this app (page, card, panel, the recessed timeline well). WCAG AA
+ *  wants 4.5:1 for anything under 24px, and on a phone this token carries the
+ *  smallest type in the product — 11px dates, sources and hints, read at arm's
+ *  length in daylight. On a colour-managed 27" monitor that shortfall is a
+ *  stylistic choice; in a hand it's a legibility bug.
+ *
+ *  `#7482a0` is the nearest value up the same hue ramp that clears 4.5:1
+ *  everywhere (worst case 4.86:1 on the lit card surface). The tokens package
+ *  stays a faithful transcription of the desktop's `:root` — the adjustment
+ *  lives here, where "this is the phone" is the reason. */
+const color = { ...desktopColor, textFaint: "#7482a0" } as const;
 
 export { color, statusColor, statusLabel, radius, space, font, shadow, STATUSES };
 

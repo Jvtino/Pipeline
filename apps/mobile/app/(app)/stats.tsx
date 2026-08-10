@@ -1,12 +1,18 @@
 // Your numbers, at a glance: a hand-rolled donut of the board's statuses and
 // the handful of figures worth knowing on a phone. Deep analytics stay on the
 // web by design (plan §5) — this is the glance version.
+//
+// Dressed like the rest of the app now: the desktop's top-lit card surface,
+// its `.seclabel` section rules, and the stat tile's own typography (big
+// tracking-tight number over a dot-and-label line) rather than a second,
+// unrelated set of figures.
 import { ScrollView, Text, View } from "react-native";
 import { Stack } from "expo-router";
 import Svg, { Circle } from "react-native-svg";
 import { STATUSES, type Board, type Status } from "@pipeline/contracts";
 import { useBoard } from "../../src/api/queries";
-import { ErrorState, FadeIn, Label, ListSkeleton, Panel, Screen, StatusDot } from "../../src/ui/components";
+import { ErrorState, FadeIn, ListSkeleton, Screen, StatusDot } from "../../src/ui/components";
+import { DesktopCard, SectionLabel } from "../../src/ui/desktop";
 import { color, space, statusColor, statusLabel, text } from "../../src/ui/theme";
 
 const R = 64;
@@ -43,8 +49,14 @@ function Donut({ counts }: { counts: Board["counts"] }) {
         ))}
       </Svg>
       <View style={{ position: "absolute", alignItems: "center" }}>
-        <Text style={[text.hero, { fontVariant: ["tabular-nums"] }]}>{counts.total}</Text>
-        <Text style={text.faint}>applications</Text>
+        {/* the desktop's stat number, at hero size */}
+        <Text
+          numberOfLines={1}
+          style={{ color: color.text, fontSize: 34, fontWeight: "800", letterSpacing: -0.8, fontVariant: ["tabular-nums"] }}
+        >
+          {counts.total}
+        </Text>
+        <Text style={{ color: color.textDim, fontSize: 12, fontWeight: "600" }}>applications</Text>
       </View>
     </View>
   );
@@ -81,41 +93,55 @@ export default function StatsScreen() {
     <Screen>
       <Stack.Screen options={{ title: "Your numbers" }} />
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xxl }}>
-        <FadeIn>
-          <Panel style={{ alignItems: "center", gap: space.lg, paddingVertical: space.xl }}>
-            <Donut counts={counts} />
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md, justifyContent: "center" }}>
-              {STATUSES.filter((s) => counts[s] > 0).map((s: Status) => (
-                <View key={s} style={{ flexDirection: "row", alignItems: "center", gap: space.xs + 2 }}>
-                  <StatusDot status={s} size={8} />
-                  <Text style={[text.faint, { fontVariant: ["tabular-nums"] }]}>
-                    {statusLabel[s]} {counts[s]}
-                  </Text>
-                </View>
-              ))}
+        <FadeIn style={{ gap: space.sm }}>
+          <SectionLabel>Where everything stands</SectionLabel>
+          <DesktopCard>
+            <View style={{ alignItems: "center", gap: space.lg, paddingVertical: space.xl, paddingHorizontal: space.lg }}>
+              <Donut counts={counts} />
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md, justifyContent: "center" }}>
+                {STATUSES.filter((s) => counts[s] > 0).map((s: Status) => (
+                  <View key={s} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <StatusDot status={s} size={7} />
+                    <Text style={{ color: color.textDim, fontSize: 12, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
+                      {statusLabel[s]} {counts[s]}
+                    </Text>
+                  </View>
+                ))}
+              </View>
             </View>
-          </Panel>
+          </DesktopCard>
         </FadeIn>
 
-        <FadeIn delay={120}>
-          <View style={{ flexDirection: "row", gap: space.md }}>
-            <Tile label="Companies" value={String(companies)} />
-            <Tile label="In play" value={String(active)} />
-            <Tile label="Decided" value={String(decided)} />
+        <FadeIn delay={120} style={{ gap: space.sm }}>
+          <SectionLabel>The shape of it</SectionLabel>
+          <View style={{ flexDirection: "row", gap: space.sm }}>
+            <Tile label="Companies" value={companies} />
+            <Tile label="In play" value={active} tint={statusColor.interview} />
+            <Tile label="Decided" value={decided} tint={statusColor.offer} />
           </View>
         </FadeIn>
 
-        <FadeIn delay={200}>
-          <Panel style={{ gap: space.sm }}>
-            <Label>Reply rate</Label>
-            <Text style={[text.hero, { fontVariant: ["tabular-nums"] }]}>{replyRate}%</Text>
-            <Text style={text.faint}>
-              Applications that got any reply — an interview, an offer, or a rejection. Silence is the other {100 - replyRate}%.
-            </Text>
-            <View style={{ height: 8, borderRadius: 4, backgroundColor: color.elev, overflow: "hidden" }}>
-              <View style={{ width: `${replyRate}%`, height: 8, backgroundColor: color.blue }} />
+        <FadeIn delay={200} style={{ gap: space.sm }}>
+          <SectionLabel>Reply rate</SectionLabel>
+          <DesktopCard>
+            <View style={{ padding: space.lg, gap: space.sm }}>
+              <Text style={{ color: color.text, fontSize: 34, fontWeight: "800", letterSpacing: -0.8, fontVariant: ["tabular-nums"] }}>
+                {replyRate}%
+              </Text>
+              {/* the desktop's own meter: hairline track, blue fill */}
+              <View
+                style={{ height: 8, borderRadius: 4, backgroundColor: color.elev, borderWidth: 1, borderColor: color.border, overflow: "hidden" }}
+                accessibilityRole="progressbar"
+                accessibilityValue={{ min: 0, max: 100, now: replyRate }}
+                accessibilityLabel={`Reply rate ${replyRate} percent`}
+              >
+                <View style={{ width: `${replyRate}%`, height: "100%", backgroundColor: color.blue }} />
+              </View>
+              <Text style={text.faint}>
+                Applications that got any reply — an interview, an offer, or a rejection. Silence is the other {100 - replyRate}%.
+              </Text>
             </View>
-          </Panel>
+          </DesktopCard>
         </FadeIn>
 
         <Text style={[text.faint, { textAlign: "center" }]}>Deep analytics — funnels, sources, timing — live on the web app.</Text>
@@ -124,11 +150,30 @@ export default function StatsScreen() {
   );
 }
 
-function Tile({ label, value }: { label: string; value: string }) {
+/** The desktop's `.stat`: a tracking-tight number over a 12px/600 label. */
+function Tile({ label, value, tint }: { label: string; value: number; tint?: string }) {
   return (
-    <Panel style={{ flex: 1, alignItems: "center", gap: 2, paddingVertical: space.lg }}>
-      <Text style={[text.title, { fontVariant: ["tabular-nums"] }]}>{value}</Text>
-      <Text style={text.faint}>{label}</Text>
-    </Panel>
+    <DesktopCard style={{ flex: 1, borderRadius: 14 }}>
+      <View style={{ paddingHorizontal: 12, paddingVertical: 11 }} accessible accessibilityLabel={`${label}, ${value}`}>
+        <Text
+          style={{
+            color: tint ?? color.text,
+            fontSize: 25,
+            fontWeight: "800",
+            letterSpacing: -0.5,
+            lineHeight: 27,
+            fontVariant: ["tabular-nums"],
+          }}
+        >
+          {value}
+        </Text>
+        {/* two lines, not one: at large Dynamic Type "Companies" outgrows a
+            third of the screen, and wrapping beats truncating. Flex rows
+            stretch to their tallest child, so the three tiles stay level. */}
+        <Text style={{ color: color.textDim, fontSize: 12, fontWeight: "600", marginTop: 7 }} numberOfLines={2}>
+          {label}
+        </Text>
+      </View>
+    </DesktopCard>
   );
 }

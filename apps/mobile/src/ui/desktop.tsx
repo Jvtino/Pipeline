@@ -170,6 +170,73 @@ export interface TimelineEvent {
   status: Status;
   occurredAt: string;
   source: string;
+  /** Desktop `.ebody` — the sentence under the label, when there is one. */
+  body?: string;
+}
+
+/** Desktop `.timeline` — the recessed well every railed list sits in. */
+export function TimelineWell({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  return <View style={[styles.timeline, style]}>{children}</View>;
+}
+
+/** Desktop `.tl` — the indented column with its 2px rail, behind whatever rows
+ *  it's given. Every railed list in the app draws it through here so the rail's
+ *  position and contrast are defined once. */
+export function TimelineRail({ children }: { children: ReactNode }) {
+  return (
+    <View style={styles.tl}>
+      <View style={styles.tlRail} />
+      {children}
+    </View>
+  );
+}
+
+/** Desktop `.ev` rows for stage changes. Used by the card's inline timeline AND
+ *  the detail screen, so a record's history reads identically whether it's
+ *  peeked at or opened. */
+export function TimelineRows({
+  events,
+  formatDate,
+  statusLabel,
+}: {
+  events: TimelineEvent[];
+  formatDate: (iso: string) => string;
+  statusLabel: Record<Status, string>;
+}) {
+  return (
+    <TimelineRail>
+      {events.map((e, i) => (
+        <View key={`${e.occurredAt}-${i}`} style={styles.ev}>
+          <View style={[styles.evNode, { backgroundColor: statusColor[e.status] }]} />
+          <Text style={styles.evSub}>
+            {statusLabel[e.status]}
+            <Text style={styles.evFrom}> · {e.source === "user" ? "Updated by you" : "From your email"}</Text>
+          </Text>
+          {e.body ? <Text style={styles.evBody}>{e.body}</Text> : null}
+          <Text style={styles.evMeta}>{formatDate(e.occurredAt)}</Text>
+        </View>
+      ))}
+    </TimelineRail>
+  );
+}
+
+/** Desktop `.ev` for something that isn't a stage change — a message. It has no
+ *  status, so its node is neutral; the type scale is the timeline's. */
+export function TimelineNote({ title, body, meta }: { title: string; body?: string; meta?: string }) {
+  return (
+    <View style={styles.ev}>
+      <View style={[styles.evNode, styles.evNodeNeutral]} />
+      <Text style={styles.evSub} numberOfLines={1}>
+        {title}
+      </Text>
+      {body ? (
+        <Text style={styles.evBody} numberOfLines={4}>
+          {body}
+        </Text>
+      ) : null}
+      {meta ? <Text style={styles.evMeta}>{meta}</Text> : null}
+    </View>
+  );
 }
 
 export function InlineTimeline({
@@ -188,24 +255,11 @@ export function InlineTimeline({
   onOpenDetail: () => void;
 }) {
   return (
-    <View style={styles.timeline}>
+    <TimelineWell>
       {!events.length ? (
         <Text style={styles.tlLoading}>{loading ? "Loading history…" : "No history recorded yet."}</Text>
       ) : (
-        <View style={styles.tl}>
-          {/* the rail: desktop draws it as a fading 2px line behind the nodes */}
-          <View style={styles.tlRail} />
-          {events.map((e, i) => (
-            <View key={`${e.occurredAt}-${i}`} style={styles.ev}>
-              <View style={[styles.evNode, { backgroundColor: statusColor[e.status] }]} />
-              <Text style={styles.evSub}>
-                {statusLabel[e.status]}
-                <Text style={styles.evFrom}> · {e.source === "user" ? "Updated by you" : "From your email"}</Text>
-              </Text>
-              <Text style={styles.evMeta}>{formatDate(e.occurredAt)}</Text>
-            </View>
-          ))}
-        </View>
+        <TimelineRows events={events} formatDate={formatDate} statusLabel={statusLabel} />
       )}
       <Pressable
         onPress={onOpenDetail}
@@ -216,7 +270,7 @@ export function InlineTimeline({
       >
         <Text style={styles.tlOpen}>Open full details ›</Text>
       </Pressable>
-    </View>
+    </TimelineWell>
   );
 }
 
@@ -441,17 +495,20 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     gap: 4,
   },
-  tlLoading: { color: color.textDim, fontSize: 12, paddingVertical: 6 },
+  tlLoading: { color: color.textFaint, fontSize: 12, paddingVertical: 6 },
   tl: { paddingLeft: 20 },
   // the rail reads as structure, so it needs the 3:1 non-text contrast the
   // desktop gets for free from a bigger, brighter screen
   tlRail: { position: "absolute", left: 5, top: 10, bottom: 10, width: 2, backgroundColor: "rgba(255,255,255,0.22)" },
   ev: { paddingVertical: 7 },
   evNode: { position: "absolute", left: -19, top: 11, width: 10, height: 10, borderRadius: 5, borderWidth: 2, borderColor: color.bg },
+  // a message has no stage, so its node carries no status colour
+  evNodeNeutral: { backgroundColor: color.textFaint },
   evSub: { color: color.text, fontSize: 13, fontWeight: "600" },
   evFrom: { color: color.textDim, fontSize: 13, fontWeight: "500" },
-  // textFaint at 11px measures 4.0:1 on this well — under AA. textDim clears it.
-  evMeta: { color: color.textDim, fontSize: 11, marginTop: 3 },
+  // desktop .ebody: 12px dim at 1.45
+  evBody: { color: color.textDim, fontSize: 12, lineHeight: 17, marginTop: 2 },
+  evMeta: { color: color.textFaint, fontSize: 11, marginTop: 3 },
   // 12px text + 16px padding = 44pt, the iOS minimum; hitSlop takes Android's 48
   tlOpenHit: { minHeight: 44, justifyContent: "center" },
   tlOpen: { color: color.blue2, fontSize: 12, fontWeight: "700" },
@@ -510,7 +567,10 @@ const styles = StyleSheet.create({
     color: color.text,
     fontSize: 13.5,
   },
-  // desktop's focus state: blue border inside a soft blue ring
+  // Desktop's focus state is a blue border inside a soft blue ring. The border
+  // is the signal that renders everywhere; the ring is an iOS-only enhancement
+  // (RN's shadow* props don't reach Android, and elevation can't tint), so the
+  // field is never relying on it to look focused.
   fieldFocus: {
     borderColor: color.blue,
     shadowColor: color.blue,

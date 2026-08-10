@@ -12,11 +12,16 @@ import { useBoard, useEvents, useMessages } from "../../../src/api/queries";
 import { useOverrideStatus } from "../../../src/api/mutations";
 import { daysUntil, localToday, parseInterview, untilLabel } from "../../../src/lib/calendar";
 import { formatDate, senderName } from "../../../src/lib/format";
-import { Avatar, EmptyState, FadeIn, Label, Panel, Screen, StatusDot } from "../../../src/ui/components";
+import { Avatar, EmptyState, Label, Panel, Screen } from "../../../src/ui/components";
+import { TimelineNote, TimelineRail, TimelineRows, TimelineWell } from "../../../src/ui/desktop";
 import { StatusMenu, StatusPillButton } from "../../../src/ui/statusmenu";
 import { color, space, statusColor, statusLabel, text } from "../../../src/ui/theme";
 
 const open = (url: string) => void Linking.openURL(url).catch(() => {});
+
+// The well is designed to sit inside a card with its own inset; inside a
+// Panel that already pads, it goes flush.
+const flushWell = { marginHorizontal: 0, marginTop: 0, marginBottom: 0 } as const;
 
 export default function ApplicationDetail() {
   // expo-router has already percent-decoded the param (twice: path parsing and
@@ -70,35 +75,37 @@ export default function ApplicationDetail() {
           </Panel>
         ) : null}
 
-        <Panel style={{ gap: 0 }}>
-          <Label style={{ marginBottom: space.sm }}>Timeline</Label>
-          {(events.data?.events.length
-            ? events.data.events
-            : [{ status: app.status as string, occurredAt: app.lastActivity, source: "sync" }]
-          ).map((e, i, all) => (
-            <View key={`${e.occurredAt}-${i}`} style={{ flexDirection: "row", gap: space.md }}>
-              {/* the rail: dot + connecting line to the next event */}
-              <View style={{ alignItems: "center", width: 10 }}>
-                <View style={{ paddingTop: 5 }}>
-                  <StatusDot status={e.status as Status} size={9} />
-                </View>
-                {i < all.length - 1 ? <View style={{ flex: 1, width: 2, backgroundColor: color.border, marginVertical: 3 }} /> : null}
-              </View>
-              <View style={{ flex: 1, flexDirection: "row", paddingBottom: i < all.length - 1 ? space.lg : 0 }}>
-                <Text style={[text.base, { flex: 1 }]}>{statusLabel[e.status as Status] ?? e.status}</Text>
-                <Text style={text.faint}>
-                  {formatDate(e.occurredAt)}
-                  {e.source === "user" ? " · you" : ""}
-                </Text>
-              </View>
-            </View>
-          ))}
-          <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: space.md }}>
+        <Panel style={{ gap: space.sm }}>
+          <Label>Timeline</Label>
+          {/* the same railed well the board's cards open — a record's history
+              reads identically whether you peek at it or open it */}
+          <TimelineWell style={flushWell}>
+            {events.data ? (
+              <TimelineRows
+                events={
+                  events.data.events.length
+                    ? events.data.events.map((e) => ({
+                        status: e.status as Status,
+                        occurredAt: e.occurredAt,
+                        source: e.source,
+                      }))
+                    : [{ status: app.status, occurredAt: app.lastActivity, source: app.manual ? "user" : "sync" }]
+                }
+                formatDate={formatDate}
+                statusLabel={statusLabel}
+              />
+            ) : (
+              <Text style={[text.faint, { color: color.textDim }]}>
+                {events.isError ? "Couldn't load the history." : "Loading history…"}
+              </Text>
+            )}
+          </TimelineWell>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", gap: space.md }}>
             <Text style={text.faint}>First seen {formatDate(app.firstSeen)}</Text>
             <Text style={text.faint}>Last activity {formatDate(app.lastActivity)}</Text>
           </View>
           {app.reviewedAt ? (
-            <Text style={[text.faint, { marginTop: space.xs }]}>✓ Reviewed by you · {formatDate(app.reviewedAt)}</Text>
+            <Text style={text.faint}>✓ Reviewed by you · {formatDate(app.reviewedAt)}</Text>
           ) : null}
         </Panel>
 
@@ -112,31 +119,35 @@ export default function ApplicationDetail() {
         ) : null}
 
         {messages.data?.messages.length ? (
-          <Panel style={{ gap: space.md }}>
+          <Panel style={{ gap: space.sm }}>
             <Label>Messages</Label>
-            {messages.data.messages.map((m, i) => (
-              <View key={`${m.date}-${i}`} style={{ gap: space.xs, borderTopWidth: i ? 1 : 0, borderTopColor: color.border, paddingTop: i ? space.md : 0 }}>
-                <View style={{ flexDirection: "row", justifyContent: "space-between", gap: space.md }}>
-                  <Text style={[text.base, { fontWeight: "600", flex: 1 }]} numberOfLines={1}>
-                    {senderName(m.from)}
-                  </Text>
-                  <Text style={text.faint}>{formatDate(m.date)}</Text>
-                </View>
-                <Text style={text.dim} numberOfLines={4}>
-                  {m.bodyPreview}
-                </Text>
-                {m.attachments.length ? (
-                  <Text style={text.faint}>
-                    {m.attachments.map((a) => a.name).join(" · ")}
-                  </Text>
-                ) : null}
-                {m.webLink ? (
-                  <Pressable onPress={() => open(m.webLink!)} accessibilityRole="link" accessibilityLabel="Open in mailbox" hitSlop={12}>
-                    <Text style={[text.faint, { color: color.blue2 }]}>Open in mailbox ↗</Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            ))}
+            {/* the desktop shows mail as `.ev` rows on the same rail as the
+                stage changes — same well, same type, a neutral node because a
+                message has no stage of its own */}
+            <TimelineWell style={flushWell}>
+              <TimelineRail>
+                {messages.data.messages.map((m, i) => (
+                  <View key={`${m.date}-${i}`}>
+                    <TimelineNote
+                      title={senderName(m.from)}
+                      body={m.bodyPreview}
+                      meta={formatDate(m.date) + (m.attachments.length ? ` · ${m.attachments.map((a) => a.name).join(" · ")}` : "")}
+                    />
+                    {m.webLink ? (
+                      <Pressable
+                        onPress={() => open(m.webLink!)}
+                        accessibilityRole="link"
+                        accessibilityLabel={`Open the message from ${senderName(m.from)} in your mailbox`}
+                        hitSlop={8}
+                        style={{ minHeight: 44, justifyContent: "center" }}
+                      >
+                        <Text style={{ color: color.blue2, fontSize: 12, fontWeight: "700" }}>Open in mailbox ↗</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                ))}
+              </TimelineRail>
+            </TimelineWell>
           </Panel>
         ) : null}
 

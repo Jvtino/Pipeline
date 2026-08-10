@@ -256,10 +256,8 @@ function CompanyCard({
                   {a.role}
                 </Text>
               </View>
-              {/* desktop .when: right-aligned before the caret. textDim, not
-                  textFaint — at 11.5px on this surface faint measures 4.0:1,
-                  under the 4.5:1 small text needs. */}
-              <Text style={{ color: color.textDim, fontSize: 11.5, flexShrink: 0 }} numberOfLines={1}>
+              {/* desktop .when: 11.5px faint, right-aligned before the caret */}
+              <Text style={{ color: color.textFaint, fontSize: 11.5, flexShrink: 0 }} numberOfLines={1}>
                 {relativeAge(a.lastActivity)}
               </Text>
               <Chevron open={openThread === a.threadId} />

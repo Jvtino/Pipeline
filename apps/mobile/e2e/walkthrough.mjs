@@ -102,6 +102,16 @@ try {
   const pill = page.getByLabel(/^Stage: .*\. Change it\.$/);
   check("the status pill is the stage control", (await pill.count()) > 0);
   check("the old chip row is gone", (await page.getByText("Move stage", { exact: true }).count()) === 0);
+  // the detail's history is the SAME railed well the card opens — the timeline
+  // and the message list both read as `.ev` rows, not as bespoke layouts
+  check("the timeline reads as railed events", (await page.getByText(/From your email|Updated by you/).count()) > 0);
+  // Messages render as `.ev` notes in the same well. The open-in-mailbox link
+  // is NOT covered here: the demo has no real mailbox, so every fixture message
+  // carries a null webLink and the link correctly never renders.
+  await page.getByText("Messages", { exact: true }).first().scrollIntoViewIfNeeded();
+  await page.waitForTimeout(500);
+  await shot("03b-messages");
+  check("messages sit on the timeline rail", (await page.getByText(/Thanks for applying|Good news|interview/i).count()) > 0);
 
   // --- the stage sheet ------------------------------------------------------
   await pill.first().click();
@@ -159,6 +169,11 @@ try {
   check("account deletion arms only on the typed word", (await page.getByRole("button", { name: "Delete my account" }).count()) > 0);
   await page.getByLabel("Your numbers").first().click();
   await shot("10-stats");
+  check("stats uses the desktop's section rules", (await page.getByText("Where everything stands").count()) > 0);
+  for (const label of ["Companies", "In play", "Decided"]) {
+    check(`stats tile: ${label}`, (await page.getByLabel(new RegExp(`^${label}, \\d+$`)).count()) > 0);
+  }
+  check("the reply-rate meter is announced as a progress bar", (await page.getByLabel(/^Reply rate \d+ percent$/).count()) > 0);
 
   check("no console errors anywhere in the walk", errors.length === 0);
   if (errors.length) console.log(errors.slice(0, 5));

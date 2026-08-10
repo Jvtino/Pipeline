@@ -8,7 +8,7 @@ import { useRouter } from "expo-router";
 import type { CompanyGroup, Status } from "@pipeline/contracts";
 import { useBoard, useEvents } from "../../../src/api/queries";
 import { AuthError } from "../../../src/api/client";
-import { filterBoard, filterByStatus } from "../../../src/lib/board";
+import { CARD_GAP, boardColumns, boardRowKey, boardRows, cardKey, filterBoard, filterByStatus } from "../../../src/lib/board";
 import { formatDate, relativeAge } from "../../../src/lib/format";
 import { usePins, sortPinnedFirst } from "../../../src/lib/pins";
 import { hapticSelect } from "../../../src/ui/feedback";
@@ -29,11 +29,16 @@ export default function BoardScreen() {
   // One id at the list level survives recycling. (The desktop is single-open
   // per card; one open row overall is the same rule on a one-column phone.)
   const [openThread, setOpenThread] = useState<string | null>(null);
+  // The list's own inner width, so the grid can do the desktop's auto-fill
+  // arithmetic instead of assuming a phone. 0 until first layout.
+  const [listWidth, setListWidth] = useState(0);
 
   const groups = useMemo(
     () => (board.data ? sortPinnedFirst(filterByStatus(filterBoard(board.data.groups, query), status), pinned) : []),
     [board.data, query, status, pinned],
   );
+  const columns = boardColumns(listWidth);
+  const rows = useMemo(() => boardRows(groups, columns, (g) => pinned.has(g.company)), [groups, columns, pinned]);
 
   // Hold for pins too (they hydrate in milliseconds) — otherwise pinned cards
   // visibly leap to the top of an already-painted list on cold start.
@@ -72,10 +77,11 @@ export default function BoardScreen() {
         <SearchField value={query} onChangeText={setQuery} placeholder="Search company or role" />
       </FadeIn>
       <FlatList
-        data={groups}
-        // Platform-fallback groups ("Myworkday", …) all share the ATS name —
-        // the contract keeps them one-per-thread, so the thread is the key.
-        keyExtractor={(g) => (g.applications[0]?.platformFallback ? `ats:${g.applications[0].threadId}` : g.company + g.domain)}
+        data={rows}
+        keyExtractor={boardRowKey}
+        // measured here, not guessed: the column count is the desktop's own
+        // auto-fill arithmetic against the list's real width
+        onLayout={(e) => setListWidth(e.nativeEvent.layout.width - space.lg * 2)}
         contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xxl, flexGrow: 1 }}
         refreshControl={
           <RefreshControl refreshing={board.isRefetching} onRefresh={() => void board.refetch()} tintColor={color.blue} />
@@ -94,27 +100,38 @@ export default function BoardScreen() {
             </View>
           )
         }
-        renderItem={({ item, index }) => (
-          <>
-            {/* desktop's section rules: pinned cards sit under their own label,
-                everything else under a dimmed one */}
-            {index === 0 && pinned.has(item.company) ? <SectionLabel>⤒ Pinned</SectionLabel> : null}
-            {index > 0 && !pinned.has(item.company) && pinned.has(groups[index - 1]!.company) ? (
-              <SectionLabel>All companies</SectionLabel>
-            ) : null}
-            <CompanyCard
-              group={item}
-              isPinned={pinned.has(item.company)}
-              openThread={openThread}
-              onToggleThread={(id) => setOpenThread((cur) => (cur === id ? null : id))}
-              onTogglePin={(company) => {
-                hapticSelect();
-                toggle(company);
-              }}
-              onOpen={(id) => router.push(`/(app)/application/${encodeURIComponent(id)}`)}
-            />
-          </>
-        )}
+        renderItem={({ item }) =>
+          item.kind === "label" ? (
+            // the desktop's section rules — full width, never inside a column
+            <SectionLabel>{item.label}</SectionLabel>
+          ) : (
+            // desktop `.board`: `align-items: start`, so a card that grows
+            // (an opened timeline) doesn't stretch its neighbour to match
+            <View style={{ flexDirection: "row", gap: CARD_GAP, alignItems: "flex-start" }}>
+              {item.cards.map((g) => (
+                <View key={cardKey(g)} style={{ flex: 1, minWidth: 0 }}>
+                  <CompanyCard
+                    group={g}
+                    compact={columns > 1}
+                    isPinned={pinned.has(g.company)}
+                    openThread={openThread}
+                    onToggleThread={(id) => setOpenThread((cur) => (cur === id ? null : id))}
+                    onTogglePin={(company) => {
+                      hapticSelect();
+                      toggle(company);
+                    }}
+                    onOpen={(id) => router.push(`/(app)/application/${encodeURIComponent(id)}`)}
+                  />
+                </View>
+              ))}
+              {/* a short last row keeps its cards at column width rather than
+                  letting one stretch across the board */}
+              {Array.from({ length: columns - item.cards.length }, (_, i) => (
+                <View key={`pad${i}`} style={{ flex: 1 }} />
+              ))}
+            </View>
+          )
+        }
       />
       <Pressable
         onPress={() => router.push("/(app)/add-position")}
@@ -151,12 +168,14 @@ function RoleTimeline({
   fallbackStatus,
   fallbackDate,
   fallbackManual,
+  compact,
   onOpen,
 }: {
   threadId: string;
   fallbackStatus: Status;
   fallbackDate: string;
   fallbackManual: boolean;
+  compact?: boolean;
   onOpen: (threadId: string) => void;
 }) {
   const events = useEvents(threadId);
@@ -169,6 +188,7 @@ function RoleTimeline({
     <InlineTimeline
       events={rows}
       loading={events.isPending}
+      compact={compact}
       formatDate={formatDate}
       statusLabel={statusLabel}
       onOpenDetail={() => onOpen(threadId)}
@@ -179,6 +199,7 @@ function RoleTimeline({
 function CompanyCard({
   group,
   isPinned,
+  compact,
   openThread,
   onToggleThread,
   onTogglePin,
@@ -186,6 +207,10 @@ function CompanyCard({
 }: {
   group: CompanyGroup;
   isPinned: boolean;
+  /** In a multi-column grid a card is roughly half a phone wide. The desktop's
+   *  side-by-side header doesn't survive that, so the mark moves above the name
+   *  and the role rows stack their age under the title. Same parts, restacked. */
+  compact?: boolean;
   openThread: string | null;
   onToggleThread: (threadId: string) => void;
   onTogglePin: (company: string) => void;
@@ -206,12 +231,29 @@ function CompanyCard({
         accessibilityRole="button"
         accessibilityLabel={pinnable ? `${group.company}. Long press to ${isPinned ? "unpin" : "pin"}.` : group.company}
         // desktop .chead: 15px/16px padding, 12px gap
-        style={{ flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: 16, paddingVertical: 15 }}
+        style={
+          compact
+            ? { paddingHorizontal: 13, paddingTop: 13, paddingBottom: 12, gap: 9 }
+            : { flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: 16, paddingVertical: 15 }
+        }
       >
-        <Avatar company={group.company} ring={headline} />
-        <View style={{ flex: 1 }}>
+        {/* narrow: mark and status dots share the top line, name goes beneath */}
+        <View style={compact ? { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" } : undefined}>
+          <Avatar company={group.company} size={compact ? 36 : 40} ring={headline} />
+          {compact ? (
+            <View style={{ flexDirection: "row", gap: 4, paddingTop: 4 }}>
+              {distinct.map((s) => (
+                <StatusDot key={s} status={s} size={7} />
+              ))}
+            </View>
+          ) : null}
+        </View>
+        <View style={compact ? undefined : { flex: 1 }}>
           {/* desktop .cname: 15.5px / 720 weight / -0.2 tracking */}
-          <Text style={{ color: color.text, fontSize: 15.5, fontWeight: "700", letterSpacing: -0.2 }} numberOfLines={1}>
+          <Text
+            style={{ color: color.text, fontSize: compact ? 14.5 : 15.5, fontWeight: "700", letterSpacing: -0.2 }}
+            numberOfLines={2}
+          >
             {isPinned ? "⤒ " : ""}
             {group.company}
           </Text>
@@ -219,14 +261,24 @@ function CompanyCard({
             {group.applications.length === 1 ? "1 position" : `${group.applications.length} positions`}
           </Text>
         </View>
-        <View style={{ flexDirection: "row", gap: 4 }}>
-          {distinct.map((s) => (
-            <StatusDot key={s} status={s} size={7} />
-          ))}
-        </View>
+        {compact ? null : (
+          <View style={{ flexDirection: "row", gap: 4 }}>
+            {distinct.map((s) => (
+              <StatusDot key={s} status={s} size={7} />
+            ))}
+          </View>
+        )}
       </Pressable>
       {/* desktop .roles: rows sit in their own bordered well, 11px gaps */}
-      <View style={{ borderTopWidth: 1, borderTopColor: color.border, paddingHorizontal: 8, paddingTop: 5, paddingBottom: 9 }}>
+      <View
+        style={{
+          borderTopWidth: 1,
+          borderTopColor: color.border,
+          paddingHorizontal: compact ? 5 : 8,
+          paddingTop: 5,
+          paddingBottom: 9,
+        }}
+      >
         {group.applications.map((a) => (
           <View key={a.threadId}>
             <Pressable
@@ -239,12 +291,12 @@ function CompanyCard({
                 {
                   flexDirection: "row",
                   alignItems: "center",
-                  gap: 11,
+                  gap: compact ? 8 : 11,
                   // the desktop's 48px rhythm as a FLOOR, not a cap — a hard
                   // height clips the title at large Dynamic Type sizes
                   minHeight: 48,
                   paddingVertical: 6,
-                  paddingHorizontal: 9,
+                  paddingHorizontal: compact ? 7 : 9,
                   borderRadius: 11,
                 },
                 (pressed || openThread === a.threadId) && { backgroundColor: "rgba(255,255,255,0.035)" },
@@ -252,15 +304,27 @@ function CompanyCard({
             >
               <StatusDot status={a.status} size={9} />
               <View style={{ flex: 1 }}>
-                {/* desktop .rtitle: 14px / 600, single line */}
-                <Text style={{ color: color.text, fontSize: 14, fontWeight: "600" }} numberOfLines={1}>
+                {/* desktop .rtitle: 14px / 600, single line. Narrow columns give
+                    it two lines and drop the age underneath, rather than
+                    truncating every title to a word and a half. */}
+                <Text
+                  style={{ color: color.text, fontSize: compact ? 13 : 14, fontWeight: "600" }}
+                  numberOfLines={compact ? 2 : 1}
+                >
                   {a.role}
                 </Text>
+                {compact ? (
+                  <Text style={{ color: color.textFaint, fontSize: 11, marginTop: 2 }} numberOfLines={1}>
+                    {relativeAge(a.lastActivity)}
+                  </Text>
+                ) : null}
               </View>
               {/* desktop .when: 11.5px faint, right-aligned before the caret */}
-              <Text style={{ color: color.textFaint, fontSize: 11.5, flexShrink: 0 }} numberOfLines={1}>
-                {relativeAge(a.lastActivity)}
-              </Text>
+              {compact ? null : (
+                <Text style={{ color: color.textFaint, fontSize: 11.5, flexShrink: 0 }} numberOfLines={1}>
+                  {relativeAge(a.lastActivity)}
+                </Text>
+              )}
               <Chevron open={openThread === a.threadId} />
             </Pressable>
             {openThread === a.threadId ? (
@@ -269,6 +333,7 @@ function CompanyCard({
                 fallbackStatus={a.status}
                 fallbackDate={a.lastActivity}
                 fallbackManual={a.manual === true}
+                compact={compact}
                 onOpen={onOpen}
               />
             ) : null}

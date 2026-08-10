@@ -2,7 +2,7 @@
 // parts of the app that run without any React Native runtime.
 import { describe, it, expect } from "vitest";
 import type { Application, CompanyGroup } from "@pipeline/contracts";
-import { filterBoard, filterByStatus, statTiles } from "./board";
+import { boardColumns, boardRowKey, boardRows, filterBoard, filterByStatus, statTiles } from "./board";
 import { boardEvents, agenda, daysUntil, localToday, parseInterview, untilLabel, upcomingInterviews } from "./calendar";
 import { formatDate, relativeAge, senderName, monogram, hueFor, exportFilename } from "./format";
 import { sortPinnedFirst } from "./pins";
@@ -189,5 +189,69 @@ describe("export filename", () => {
   it("is dated from the LOCAL day, so exports don't collide or mislabel", () => {
     expect(exportFilename(new Date(2026, 7, 7, 23, 30))).toBe("pipeline-2026-08-07.csv");
     expect(exportFilename(new Date(2026, 0, 1, 0, 5))).toBe("pipeline-2026-01-01.csv"); // zero-padded
+  });
+});
+
+describe("boardColumns", () => {
+  // the desktop's own auto-fill arithmetic, at a phone-sized minimum
+  it("fills as many columns as fit, never fewer than one", () => {
+    expect(boardColumns(0)).toBe(1); // before first layout
+    expect(boardColumns(-50)).toBe(1);
+    expect(boardColumns(NaN)).toBe(1);
+    expect(boardColumns(140)).toBe(1); // narrower than one card
+  });
+
+  it("gives a phone two columns and a tablet more", () => {
+    expect(boardColumns(288)).toBe(1); // 320pt screen — too tight for two
+    expect(boardColumns(343)).toBe(2); // 375pt
+    expect(boardColumns(358)).toBe(2); // 390pt
+    expect(boardColumns(398)).toBe(2); // 430pt
+    expect(boardColumns(736)).toBe(4); // tablet
+  });
+
+  it("never packs a column narrower than the minimum", () => {
+    for (const width of [200, 288, 343, 358, 398, 500, 736, 1024]) {
+      const n = boardColumns(width);
+      expect((width - 12 * (n - 1)) / n).toBeGreaterThanOrEqual(150 - 0.001);
+    }
+  });
+});
+
+describe("boardRows", () => {
+  const g = (company: string) => ({ company, domain: `${company}.com`, applications: [] }) as never;
+  const none = () => false;
+
+  it("chunks into rows of the column count", () => {
+    const rows = boardRows([g("a"), g("b"), g("c")], 2, none);
+    expect(rows.map((r) => (r.kind === "cards" ? r.cards.length : r.label))).toEqual([2, 1]);
+  });
+
+  it("never lets a pinned card share a row with an unpinned one", () => {
+    // one pinned, two not, two columns: the pinned row must stop at one
+    const rows = boardRows([g("p"), g("a"), g("b")], 2, (x) => x.company === "p");
+    expect(rows[0]).toEqual({ kind: "label", label: "⤒ Pinned" });
+    expect(rows[1]).toEqual({ kind: "cards", cards: [g("p")] });
+    expect(rows[2]).toEqual({ kind: "label", label: "All companies" });
+    expect(rows[3]!.kind === "cards" && rows[3]!.cards.length).toBe(2);
+  });
+
+  it("shows no section rules when nothing is pinned", () => {
+    expect(boardRows([g("a"), g("b")], 2, none).every((r) => r.kind === "cards")).toBe(true);
+  });
+
+  it("omits the trailing rule when everything is pinned", () => {
+    const rows = boardRows([g("a")], 2, () => true);
+    expect(rows.map((r) => r.kind)).toEqual(["label", "cards"]);
+  });
+
+  it("survives a nonsense column count rather than looping forever", () => {
+    expect(boardRows([g("a"), g("b")], 0, none)).toHaveLength(2);
+    expect(boardRows([g("a"), g("b")], 1.7, none)).toHaveLength(2);
+  });
+
+  it("keys rows uniquely, including repeated labels", () => {
+    const rows = boardRows([g("p"), g("a"), g("b")], 1, (x) => x.company === "p");
+    const keys = rows.map(boardRowKey);
+    expect(new Set(keys).size).toBe(keys.length);
   });
 });

@@ -299,6 +299,7 @@ export function TimelineNote({ title, body, meta }: { title: string; body?: stri
 export function InlineTimeline({
   events,
   loading,
+  compact,
   formatDate,
   statusLabel,
   onOpenDetail,
@@ -307,12 +308,15 @@ export function InlineTimeline({
    *  placeholder event, or the well shows invented history as fact. */
   events: TimelineEvent[];
   loading?: boolean;
+  /** Inside a grid column the well has half a phone to live in, so it gives up
+   *  the inset the desktop can afford. */
+  compact?: boolean;
   formatDate: (iso: string) => string;
   statusLabel: Record<Status, string>;
   onOpenDetail: () => void;
 }) {
   return (
-    <TimelineWell>
+    <TimelineWell style={compact ? styles.timelineCompact : undefined}>
       {!events.length ? (
         <Text style={styles.tlLoading}>{loading ? "Loading history…" : "No history recorded yet."}</Text>
       ) : (
@@ -653,6 +657,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     gap: 4,
   },
+  timelineCompact: { marginHorizontal: 2, paddingHorizontal: 9 },
   tlLoading: { color: color.textFaint, fontSize: 12, paddingVertical: 6 },
   tl: { paddingLeft: 20 },
   // the rail reads as structure, so it needs the 3:1 non-text contrast the

@@ -96,6 +96,9 @@ export function Avatar({ company, size = 40, ring }: { company: string; size?: n
   );
 }
 
+/** Desktop `.btn`: 11px radius, 13.5px/650 label, and — for the primary kind —
+ *  the top-lit blue gradient with its glow. `.btn.secondary` is the ghost;
+ *  `.btn.reject-review` is the danger. */
 export function Button({
   title,
   onPress,
@@ -105,7 +108,7 @@ export function Button({
 }: {
   title: string;
   onPress: () => void;
-  kind?: "primary" | "ghost";
+  kind?: "primary" | "ghost" | "danger";
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
@@ -118,12 +121,28 @@ export function Button({
       accessibilityState={{ disabled: disabled === true }}
       style={({ pressed }) => [
         styles.button,
-        kind === "primary" ? styles.buttonPrimary : styles.buttonGhost,
+        kind === "primary" ? styles.buttonPrimary : kind === "danger" ? styles.buttonDanger : styles.buttonGhost,
         (pressed || disabled) && { opacity: 0.6 },
         style,
       ]}
     >
-      <Text style={[text.base, { fontWeight: "600" }, kind === "primary" && { color: color.white }]}>{title}</Text>
+      {kind === "primary" ? (
+        <LinearGradient
+          colors={["#3b8bff", color.blue]}
+          style={[StyleSheet.absoluteFill, { borderRadius: radius.md }]}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+        />
+      ) : null}
+      <Text
+        style={[
+          styles.buttonText,
+          kind === "primary" && { color: color.white },
+          kind === "danger" && { color: "#ffd2d8" },
+        ]}
+      >
+        {title}
+      </Text>
     </Pressable>
   );
 }
@@ -317,8 +336,20 @@ const styles = StyleSheet.create({
     paddingVertical: space.md,
     paddingHorizontal: space.xl,
     alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+    minHeight: 44,
   },
-  buttonPrimary: { backgroundColor: color.blue },
-  buttonGhost: { borderWidth: 1, borderColor: color.border2 },
+  buttonText: { fontSize: 13.5, fontWeight: "700", color: color.text },
+  buttonPrimary: {
+    backgroundColor: color.blue,
+    shadowColor: color.blue,
+    shadowOpacity: 0.35,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 4,
+  },
+  buttonGhost: { borderWidth: 1, borderColor: color.border2, backgroundColor: "rgba(255,255,255,0.04)" },
+  buttonDanger: { borderWidth: 1, borderColor: "rgba(240,85,107,0.32)", backgroundColor: "rgba(240,85,107,0.10)" },
   centered: { flex: 1, alignItems: "center", justifyContent: "center", padding: space.xxl },
 });

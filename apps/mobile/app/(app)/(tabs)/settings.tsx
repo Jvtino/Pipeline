@@ -17,6 +17,7 @@ import { API_URL, AuthError } from "../../../src/api/client";
 import { AUTH_MODE } from "../../../src/auth/mode";
 import { useSession } from "../../../src/auth/session";
 import { Button, Label, Panel, Screen } from "../../../src/ui/components";
+import { AcctRow } from "../../../src/ui/desktop";
 import { color, space, statusColor, text } from "../../../src/ui/theme";
 
 const field = {
@@ -108,11 +109,16 @@ export default function SettingsScreen() {
         <Panel style={{ gap: space.sm }}>
           <Label>Connected mailboxes</Label>
           {connections.data?.mailboxes.length ? (
+            // desktop .acct-row: bordered line, address then a faint provider badge
             connections.data.mailboxes.map((m) => (
-              <View key={m.id} style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                <Text style={text.base}>{m.email}</Text>
-                <Text style={text.faint}>{m.provider}</Text>
-              </View>
+              <AcctRow key={m.id}>
+                <Text style={{ flex: 1, minWidth: 0, color: color.text, fontSize: 13 }} numberOfLines={1}>
+                  {m.email}
+                </Text>
+                <Text style={{ color: color.textFaint, fontSize: 10, textTransform: "uppercase", letterSpacing: 0.5 }}>
+                  {m.provider}
+                </Text>
+              </AcctRow>
             ))
           ) : (
             <Text style={text.dim}>No mailbox connected yet — connect one and the board fills itself.</Text>
@@ -196,11 +202,14 @@ export default function SettingsScreen() {
           {deleteAccount.isError ? (
             <Text style={[text.faint, { color: statusColor.rejected }]}>Couldn't delete — check your connection and try again.</Text>
           ) : null}
+          {/* desktop `.btn.reject-review`: destructive actions are tinted, never
+              a solid slab — the weight comes from the type-to-arm gate above */}
           <Button
             title={deleteAccount.isPending ? "Deleting…" : "Delete my account"}
+            kind="danger"
             onPress={erase}
             disabled={confirmText.trim().toLowerCase() !== "delete" || deleteAccount.isPending}
-            style={{ backgroundColor: statusColor.rejected }}
+            style={{ borderColor: `${statusColor.rejected}88` }}
           />
         </Panel>
       </ScrollView>

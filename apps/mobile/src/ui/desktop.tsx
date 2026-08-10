@@ -6,7 +6,7 @@
 // index.html's stylesheet (noted per component) rather than being re-invented,
 // because "resembles the desktop" is the requirement — not "is inspired by".
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import type { Board, Status } from "@pipeline/contracts";
 import { LogoMark } from "./logo";
@@ -114,7 +114,7 @@ export function StatGrid({
    gradient (rgba(255,255,255,.03) → transparent) that gives every surface its
    lift. Pinned cards take the blue-tinted border.
    ------------------------------------------------------------------------- */
-export function DesktopCard({ children, pinned, style }: { children: ReactNode; pinned?: boolean; style?: object }) {
+export function DesktopCard({ children, pinned, style }: { children: ReactNode; pinned?: boolean; style?: StyleProp<ViewStyle> }) {
   return (
     <View style={[styles.card, pinned && styles.cardPinned, style]}>
       <LinearGradient
@@ -192,6 +192,55 @@ export function InlineTimeline({
       </Pressable>
     </View>
   );
+}
+
+/* ---------------------------------------------------------------------------
+   REVIEW ISLAND — desktop `.review-*`: the "needs review" dialog. Its shape is
+   deliberate and worth keeping: metadata tags, then the subject at 20px, the
+   sender, the quoted excerpt in a recessed well, the classifier's reason with
+   an info glyph, then two equal-weight actions and a learning footnote.
+   ------------------------------------------------------------------------- */
+
+/** Desktop `.review-tag` — uppercase 10.5px/800 metadata pill. */
+export function ReviewTag({ children }: { children: ReactNode }) {
+  return <Text style={styles.reviewTag}>{children}</Text>;
+}
+
+/** Desktop `.review-head` — title over a one-line count, above a hairline. */
+export function ReviewHead({ title, sub }: { title: string; sub: string }) {
+  return (
+    <View style={styles.reviewHead}>
+      <Text style={styles.reviewTitle}>{title}</Text>
+      <Text style={styles.reviewSub}>{sub}</Text>
+    </View>
+  );
+}
+
+/** Desktop `.review-excerpt` — the quoted message, recessed and easy on the eye. */
+export function Excerpt({ children }: { children: ReactNode }) {
+  return <Text style={styles.excerpt}>{children}</Text>;
+}
+
+/** Desktop `.review-reason` — the classifier's own words, behind an info glyph. */
+export function ReasonRow({ children }: { children: ReactNode }) {
+  return (
+    <View style={styles.reasonRow}>
+      <Text style={styles.reasonGlyph} accessibilityElementsHidden importantForAccessibility="no">
+        ⓘ
+      </Text>
+      <Text style={styles.reasonText}>{children}</Text>
+    </View>
+  );
+}
+
+/** Desktop `.review-learned` — the footnote under a hairline rule. */
+export function FootNote({ children }: { children: ReactNode }) {
+  return <Text style={styles.footNote}>{children}</Text>;
+}
+
+/** Desktop `.acct-row` — a connected mailbox / provider line: name, kind, action. */
+export function AcctRow({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  return <View style={[styles.acctRow, style]}>{children}</View>;
 }
 
 const styles = StyleSheet.create({
@@ -299,4 +348,57 @@ const styles = StyleSheet.create({
   evFrom: { color: color.textDim, fontSize: 13, fontWeight: "500" },
   evMeta: { color: color.textFaint, fontSize: 11, marginTop: 3 },
   tlOpen: { color: color.blue2, fontSize: 12, fontWeight: "700", paddingVertical: 6 },
+
+  // desktop .review-head: 18px title, 12px dim line, hairline under
+  reviewHead: { borderBottomWidth: 1, borderBottomColor: color.border, paddingBottom: space.md, gap: 3 },
+  reviewTitle: { color: color.text, fontSize: 18, fontWeight: "700", lineHeight: 22 },
+  reviewSub: { color: color.textDim, fontSize: 12 },
+  // desktop .review-tag: 4/8 padding, pill, uppercase 10.5/800
+  reviewTag: {
+    color: color.textDim,
+    fontSize: 10.5,
+    fontWeight: "800",
+    textTransform: "uppercase",
+    letterSpacing: 0.4,
+    borderWidth: 1,
+    borderColor: color.border2,
+    borderRadius: radius.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    overflow: "hidden",
+  },
+  // desktop .review-excerpt: recessed well, 13px/1.55, slightly cooler than body
+  excerpt: {
+    borderWidth: 1,
+    borderColor: color.border,
+    borderRadius: 12,
+    backgroundColor: "rgba(0,0,0,0.18)",
+    color: "#cbd4e1",
+    fontSize: 13,
+    lineHeight: 20,
+    paddingHorizontal: 15,
+    paddingVertical: 14,
+  },
+  reasonRow: { flexDirection: "row", gap: 9, alignItems: "flex-start" },
+  reasonGlyph: { color: color.blue2, fontSize: 14, lineHeight: 19 },
+  reasonText: { flex: 1, color: color.textDim, fontSize: 12.5, lineHeight: 19 },
+  footNote: {
+    color: color.textFaint,
+    fontSize: 11.5,
+    lineHeight: 17,
+    borderTopWidth: 1,
+    borderTopColor: color.border,
+    paddingTop: 14,
+  },
+  // desktop .acct-row: 9/11 padding, 10px radius, hairline border
+  acctRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    borderWidth: 1,
+    borderColor: color.border,
+    borderRadius: 10,
+  },
 });

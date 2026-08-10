@@ -1,12 +1,14 @@
 // Alerts: the review queue — records the classifier wasn't sure about, each a
-// two-tap confirmation. Push notifications will deep-link here (next phase);
-// this list is also the pull-model backstop for any missed push.
+// two-tap confirmation. Push notifications deep-link here; this list is also the
+// pull-model backstop for any missed push. Dressed like the desktop's review
+// trigger (title + blue count badge) over its card surface.
 import { FlatList, Pressable, RefreshControl, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useReview } from "../../../src/api/queries";
 import { formatDate } from "../../../src/lib/format";
-import { Avatar, EmptyState, ErrorState, ListSkeleton, Panel, Screen, StatusPill } from "../../../src/ui/components";
-import { color, space, text } from "../../../src/ui/theme";
+import { Avatar, EmptyState, ErrorState, ListSkeleton, Screen, StatusDot } from "../../../src/ui/components";
+import { Chevron, DesktopCard, SectionLabel } from "../../../src/ui/desktop";
+import { color, space, statusColor, statusLabel, text } from "../../../src/ui/theme";
 
 export default function AlertsScreen() {
   const review = useReview();
@@ -40,10 +42,31 @@ export default function AlertsScreen() {
         }
         ListHeaderComponent={
           items.length ? (
-            <Text style={[text.dim, { marginBottom: space.xs }]}>
-              Pipeline wasn't fully sure about {items.length === 1 ? "this one" : `these ${items.length}`} — a quick look keeps
-              your board honest.
-            </Text>
+            <View style={{ gap: space.sm, marginBottom: space.xs }}>
+              {/* desktop's review trigger: the label wearing a blue count badge */}
+              <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+                <SectionLabel>Needs review</SectionLabel>
+                <View
+                  style={{
+                    minWidth: 19,
+                    height: 19,
+                    borderRadius: 10,
+                    paddingHorizontal: 5,
+                    backgroundColor: color.blue,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                  accessibilityElementsHidden
+                  importantForAccessibility="no"
+                >
+                  <Text style={{ color: color.white, fontSize: 10, fontWeight: "800" }}>{items.length}</Text>
+                </View>
+              </View>
+              <Text style={text.dim}>
+                Pipeline wasn't fully sure about {items.length === 1 ? "this one" : `these ${items.length}`} — a quick look keeps
+                your board honest.
+              </Text>
+            </View>
           ) : null
         }
         ListEmptyComponent={
@@ -56,17 +79,33 @@ export default function AlertsScreen() {
             accessibilityLabel={`Review ${item.company}, ${item.role}`}
           >
             {({ pressed }) => (
-              <Panel style={[{ flexDirection: "row", alignItems: "center", gap: space.md }, pressed && { backgroundColor: color.elev }]}>
-                <Avatar company={item.company} />
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={[text.base, { fontWeight: "600" }]} numberOfLines={1}>
-                    {item.company} — {item.role}
-                  </Text>
-                  <Text style={text.faint}>Last activity {formatDate(item.lastActivity)}</Text>
-                  <StatusPill status={item.status} />
+              <DesktopCard>
+                {/* desktop .chead measurements, so a review row reads as a card */}
+                <View
+                  style={[
+                    { flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: 16, paddingVertical: 15 },
+                    pressed && { backgroundColor: "rgba(255,255,255,0.035)" },
+                  ]}
+                >
+                  <Avatar company={item.company} ring={item.status} />
+                  <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                    <Text style={{ color: color.text, fontSize: 15.5, fontWeight: "700", letterSpacing: -0.2 }} numberOfLines={1}>
+                      {item.company}
+                    </Text>
+                    <Text style={{ color: color.textDim, fontSize: 12 }} numberOfLines={1}>
+                      {item.role}
+                    </Text>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 2 }}>
+                      <StatusDot status={item.status} size={7} />
+                      <Text style={{ color: statusColor[item.status], fontSize: 11.5, fontWeight: "700" }}>
+                        {statusLabel[item.status]}
+                      </Text>
+                      <Text style={{ color: color.textFaint, fontSize: 11.5 }}>· {formatDate(item.lastActivity)}</Text>
+                    </View>
+                  </View>
+                  <Chevron />
                 </View>
-                <Text style={[text.faint, { fontSize: 18 }]}>›</Text>
-              </Panel>
+              </DesktopCard>
             )}
           </Pressable>
         )}

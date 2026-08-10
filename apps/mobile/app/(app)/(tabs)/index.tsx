@@ -4,11 +4,13 @@
 // Offline shows the persisted cache + a banner.
 import { useMemo, useState } from "react";
 import { FlatList, Pressable, RefreshControl, Text, View } from "react-native";
+import { Linking } from "react-native";
 import { useRouter } from "expo-router";
-import type { CompanyGroup, Status } from "@pipeline/contracts";
+import type { Application, CompanyGroup, Status } from "@pipeline/contracts";
 import { useBoard, useEvents } from "../../../src/api/queries";
 import { AuthError } from "../../../src/api/client";
 import { CARD_GAP, boardColumns, boardRowKey, boardRows, cardKey, filterBoard, filterByStatus } from "../../../src/lib/board";
+import { parseInterview } from "../../../src/lib/calendar";
 import { formatDate, relativeAge } from "../../../src/lib/format";
 import { usePins, sortPinnedFirst } from "../../../src/lib/pins";
 import { hapticSelect } from "../../../src/ui/feedback";
@@ -17,6 +19,8 @@ import {
   BrandHeader,
   Chevron,
   DesktopCard,
+  Excerpt,
+  FactRow,
   RoleIsland,
   SearchField,
   SectionLabel,
@@ -25,6 +29,8 @@ import {
   TimelineWell,
 } from "../../../src/ui/desktop";
 import { color, space, statusLabel, text } from "../../../src/ui/theme";
+
+const openUrl = (url: string) => void Linking.openURL(url).catch(() => {});
 
 export default function BoardScreen() {
   const board = useBoard();
@@ -35,7 +41,7 @@ export default function BoardScreen() {
   // Which role's history is open. It lives at the list level, not inside a
   // card: FlatList unmounts cells that scroll out of its window, so per-card
   // state silently resets — and the island has to outlive its card anyway.
-  const [open, setOpen] = useState<{ threadId: string; company: string; role: string; status: Status; firstSeen: string; lastActivity: string } | null>(null);
+  const [open, setOpen] = useState<{ company: string; app: Application } | null>(null);
   // The list's own inner width, so the grid can do the desktop's auto-fill
   // arithmetic instead of assuming a phone. 0 until first layout.
   const [listWidth, setListWidth] = useState(0);
@@ -121,17 +127,8 @@ export default function BoardScreen() {
                     group={g}
                     compact={columns > 1}
                     isPinned={pinned.has(g.company)}
-                    openThread={open?.threadId ?? null}
-                    onOpenRole={(a) =>
-                      setOpen({
-                        threadId: a.threadId,
-                        company: g.company,
-                        role: a.role,
-                        status: a.status,
-                        firstSeen: a.firstSeen,
-                        lastActivity: a.lastActivity,
-                      })
-                    }
+                    openThread={open?.app.threadId ?? null}
+                    onOpenRole={(a) => setOpen({ company: g.company, app: a })}
                     onTogglePin={(company) => {
                       hapticSelect();
                       toggle(company);
@@ -171,11 +168,12 @@ export default function BoardScreen() {
       </Pressable>
       {open ? (
         <RoleHistoryIsland
-          key={open.threadId}
-          record={open}
+          key={open.app.threadId}
+          company={open.company}
+          app={open.app}
           onClose={() => setOpen(null)}
           onOpenDetail={() => {
-            const id = open.threadId;
+            const id = open.app.threadId;
             setOpen(null);
             router.push(`/(app)/application/${encodeURIComponent(id)}`);
           }}
@@ -185,41 +183,82 @@ export default function BoardScreen() {
   );
 }
 
-/** The desktop's island, filled with one role's recorded history. The events
- *  fetch starts when the island opens, and nothing is invented while it's in
- *  flight — a placeholder row would print "From your email" over a guess. */
+/** The desktop's island, filled with what the record actually knows: the facts
+ *  the classifier pulled out of the mail, the latest message in its own words,
+ *  and the recorded history. Everything that doesn't fit — every message, the
+ *  attachments — is one tap further on, behind "Open full details".
+ *
+ *  The events fetch starts when the island opens, and nothing is invented while
+ *  it's in flight: a placeholder row would print "From your email" over a guess. */
 function RoleHistoryIsland({
-  record,
+  company,
+  app,
   onClose,
   onOpenDetail,
 }: {
-  record: { threadId: string; company: string; role: string; status: Status; firstSeen: string; lastActivity: string };
+  company: string;
+  app: Application;
   onClose: () => void;
   onOpenDetail: () => void;
 }) {
-  const events = useEvents(record.threadId);
+  const events = useEvents(app.threadId);
   const rows = events.data?.events.map((e) => ({ status: e.status as Status, occurredAt: e.occurredAt, source: e.source })) ?? [];
+  const e = app.enrichment;
+  // Only facts that exist, in the order they matter to someone job-hunting:
+  // when the interview is, how to join it, then the terms, then who to ask.
+  const facts: { label: string; value: string; onPress?: () => void }[] = [];
+  if (e?.interviewDateTime) {
+    const parsed = parseInterview(e.interviewDateTime);
+    facts.push({ label: "Interview", value: formatDate(e.interviewDateTime) + (parsed?.time ? ` at ${parsed.time}` : "") });
+  }
+  if (e?.interviewLink) facts.push({ label: "Join link", value: "Open the meeting", onPress: () => openUrl(e.interviewLink!) });
+  if (e?.compensation) facts.push({ label: "Compensation", value: e.compensation });
+  if (e?.location) facts.push({ label: "Location", value: e.location });
+  if (e?.recruiterName) facts.push({ label: "Recruiter", value: e.recruiterName + (e.recruiterTitle ? ` · ${e.recruiterTitle}` : "") });
+  if (e?.recruiterEmail) facts.push({ label: "Email", value: e.recruiterEmail, onPress: () => openUrl(`mailto:${e.recruiterEmail}`) });
+
   return (
     <RoleIsland
       visible
-      company={record.company}
-      role={record.role}
-      status={record.status}
-      statusLabel={statusLabel[record.status]}
+      company={company}
+      role={app.role}
+      status={app.status}
+      statusLabel={statusLabel[app.status]}
       // the desktop's `.detail-actions` line
-      footer={`First seen ${formatDate(record.firstSeen)} · last activity ${formatDate(record.lastActivity)}`}
+      footer={`First seen ${formatDate(app.firstSeen)} · last activity ${formatDate(app.lastActivity)}`}
       onClose={onClose}
       onOpenDetail={onOpenDetail}
     >
-      <TimelineWell style={{ marginHorizontal: 0, marginTop: 0, marginBottom: 0 }}>
-        {rows.length ? (
-          <TimelineRows events={rows} formatDate={formatDate} statusLabel={statusLabel} />
-        ) : (
-          <Text style={[text.faint, { color: color.textDim }]}>
-            {events.isError ? "Couldn't load the history." : events.data ? "No history recorded yet." : "Loading history…"}
-          </Text>
-        )}
-      </TimelineWell>
+      {facts.length ? (
+        <View style={{ gap: 2, marginBottom: space.md }}>
+          <SectionLabel>From your email</SectionLabel>
+          <View style={{ marginTop: 4 }}>
+            {facts.map((f) => (
+              <FactRow key={f.label} label={f.label} value={f.value} onPress={f.onPress} />
+            ))}
+          </View>
+        </View>
+      ) : null}
+
+      {app.snippet ? (
+        <View style={{ gap: 6, marginBottom: space.md }}>
+          <SectionLabel>Latest message</SectionLabel>
+          <Excerpt>{app.snippet}</Excerpt>
+        </View>
+      ) : null}
+
+      <View style={{ gap: 6 }}>
+        <SectionLabel>Timeline</SectionLabel>
+        <TimelineWell style={{ marginHorizontal: 0, marginTop: 0, marginBottom: 0 }}>
+          {rows.length ? (
+            <TimelineRows events={rows} formatDate={formatDate} statusLabel={statusLabel} />
+          ) : (
+            <Text style={[text.faint, { color: color.textDim }]}>
+              {events.isError ? "Couldn't load the history." : events.data ? "No history recorded yet." : "Loading history…"}
+            </Text>
+          )}
+        </TimelineWell>
+      </View>
     </RoleIsland>
   );
 }

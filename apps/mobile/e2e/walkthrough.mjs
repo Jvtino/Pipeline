@@ -103,6 +103,9 @@ try {
   check("a role opens its history in an island", (await page.getByText("Open full details").count()) > 0);
   check("the island names the record it is about", (await page.getByText("Product Designer", { exact: true }).count()) > 0);
   check("and says when it was first seen", (await page.getByText(/First seen .* · last activity /).count()) > 0);
+  // the island earns its height: the facts, the message, then the history
+  check("the island carries the extracted facts", (await page.getByLabel(/^Location: /).count()) > 0);
+  check("and the latest message in its own words", (await page.getByText(/Good news — we'd love to invite you/).count()) > 0);
   // tapping the scrim puts it away
   await page.getByLabel(/^Close .* history$/).first().click({ position: { x: 10, y: 10 } });
   await page.waitForTimeout(700);
@@ -114,6 +117,9 @@ try {
   await page.getByText("Open full details").first().click();
   await page.waitForTimeout(1300);
   await shot("03-detail");
+  // a pushed screen must have a way back on every platform — the stack draws
+  // one on native but not on web, where this was a dead end
+  check("the detail screen has a back button", (await page.getByRole("button", { name: "Back" }).count()) > 0);
   const pill = page.getByLabel(/^Stage: .*\. Change it\.$/);
   check("the status pill is the stage control", (await pill.count()) > 0);
   check("the old chip row is gone", (await page.getByText("Move stage", { exact: true }).count()) === 0);

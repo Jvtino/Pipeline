@@ -13,7 +13,7 @@ import { useOverrideStatus } from "../../../src/api/mutations";
 import { daysUntil, localToday, parseInterview, untilLabel } from "../../../src/lib/calendar";
 import { formatDate, senderName } from "../../../src/lib/format";
 import { Avatar, EmptyState, Label, Panel, Screen } from "../../../src/ui/components";
-import { TimelineNote, TimelineRail, TimelineRows, TimelineWell } from "../../../src/ui/desktop";
+import { FactRow, TimelineNote, TimelineRail, TimelineRows, TimelineWell } from "../../../src/ui/desktop";
 import { StatusMenu, StatusPillButton } from "../../../src/ui/statusmenu";
 import { color, space, statusColor, statusLabel, text } from "../../../src/ui/theme";
 
@@ -206,14 +206,14 @@ function InterviewSoonBanner({ app }: { app: Application }) {
 function FactsPanel({ app }: { app: Application }) {
   const e = app.enrichment;
   if (!e) return null;
-  const rows: { label: string; value: string; action?: () => void; hint?: string }[] = [];
+  const rows: { label: string; value: string; action?: () => void }[] = [];
   if (e.interviewDateTime) {
     // Machine-shaped → "Aug 8, 2026 at 14:30"; prose → shown exactly as the
     // email wrote it (formatDate already falls back to raw input).
     const parsed = parseInterview(e.interviewDateTime);
     rows.push({ label: "Interview", value: formatDate(e.interviewDateTime) + (parsed?.time ? ` at ${parsed.time}` : "") });
   }
-  if (e.interviewLink) rows.push({ label: "Join link", value: e.interviewLink, action: () => open(e.interviewLink!), hint: "opens the meeting" });
+  if (e.interviewLink) rows.push({ label: "Join link", value: e.interviewLink, action: () => open(e.interviewLink!) });
   if (e.compensation) rows.push({ label: "Compensation", value: e.compensation });
   if (e.location) rows.push({ label: "Location", value: e.location });
   if (e.recruiterName) {
@@ -229,20 +229,7 @@ function FactsPanel({ app }: { app: Application }) {
     <Panel style={{ gap: space.sm }}>
       <Label>From your email</Label>
       {rows.map((r) => (
-        <Pressable
-          key={r.label + r.value}
-          disabled={!r.action}
-          onPress={r.action}
-          accessibilityRole={r.action ? "link" : undefined}
-          accessibilityLabel={`${r.label}: ${r.value}`}
-          hitSlop={r.action ? 10 : undefined}
-          style={{ flexDirection: "row", gap: space.md }}
-        >
-          <Text style={[text.faint, { width: 108 }]}>{r.label}</Text>
-          <Text style={[text.dim, { flex: 1 }, r.action && { color: color.blue2 }]} numberOfLines={2}>
-            {r.value}
-          </Text>
-        </Pressable>
+        <FactRow key={r.label + r.value} label={r.label} value={r.value} onPress={r.action} />
       ))}
       <Text style={text.faint}>Pulled automatically from the thread — verify anything important against the original email.</Text>
     </Panel>

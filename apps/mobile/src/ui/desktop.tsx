@@ -15,6 +15,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
   type StyleProp,
   type TextInputProps,
@@ -301,6 +302,29 @@ export function TimelineNote({ title, body, meta }: { title: string; body?: stri
   );
 }
 
+/** The way back off a pushed screen.
+ *
+ *  Expo Router's stack header renders its own back control on native but NOT on
+ *  web, where it draws the title alone — so a pushed screen opened in a browser
+ *  had no way out at all. This is explicit, so it exists on every platform.
+ *
+ *  `onPress` must handle the no-history case: a notification tap can deep-link
+ *  straight to a detail screen with nothing behind it, and `back()` on an empty
+ *  stack does nothing — stranding the user exactly as before. */
+export function HeaderBack({ onPress }: { onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel="Back"
+      hitSlop={12}
+      style={({ pressed }) => [styles.headerBack, pressed && { opacity: 0.6 }]}
+    >
+      <Text style={styles.headerBackGlyph}>‹</Text>
+    </Pressable>
+  );
+}
+
 /** Desktop `.pill` — a status as a LABEL. The stage control (`.pill.statbtn`)
  *  is the same shape wearing a caret; the caret is the affordance, so a pill
  *  without one is deliberately not a button. */
@@ -310,6 +334,36 @@ export function StatusBadge({ status, label }: { status: Status; label: string }
       <StatusDot status={status} size={8} />
       <Text style={[styles.badgeText, { color: statusColor[status] }]}>{label}</Text>
     </View>
+  );
+}
+
+/** Desktop `.rowline` — a label and its value, the shape every extracted fact
+ *  takes. Shared by the island and the detail screen so the two can't drift. */
+export function FactRow({
+  label,
+  value,
+  onPress,
+  accessibilityLabel,
+}: {
+  label: string;
+  value: string;
+  onPress?: () => void;
+  accessibilityLabel?: string;
+}) {
+  return (
+    <Pressable
+      disabled={!onPress}
+      onPress={onPress}
+      accessibilityRole={onPress ? "link" : undefined}
+      accessibilityLabel={accessibilityLabel ?? `${label}: ${value}`}
+      hitSlop={onPress ? 8 : undefined}
+      style={({ pressed }) => [styles.factRow, pressed && onPress && { opacity: 0.6 }]}
+    >
+      <Text style={styles.factLabel}>{label}</Text>
+      <Text style={[styles.factValue, onPress && { color: color.blue2 }]} numberOfLines={2}>
+        {value}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -350,7 +404,12 @@ export function RoleIsland({
 }) {
   const reduce = useReduceMotion();
   const insets = useSafeAreaInsets();
+  const { height: screenH } = useWindowDimensions();
   const enter = useRef(new Animated.Value(0)).current;
+  // The desktop caps its island at `min(510px, 100vh - 142px)`. On a phone the
+  // same idea, in phone proportions: take most of the screen, leaving enough
+  // board visible above and below to show it IS an overlay.
+  const maxHeight = Math.max(280, screenH - insets.top - insets.bottom - 108);
 
   useEffect(() => {
     if (!visible) return;
@@ -380,6 +439,7 @@ export function RoleIsland({
           style={[
             styles.island,
             {
+              maxHeight,
               opacity: enter,
               transform: [
                 { translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [-12, 0] }) },
@@ -821,6 +881,11 @@ const styles = StyleSheet.create({
     borderTopColor: color.border,
     paddingTop: 14,
   },
+  // no negative margin: the header gives it almost no left inset to begin
+  // with, and pulling left clipped the glyph off the edge of the screen
+  headerBack: { minWidth: 44, minHeight: 44, justifyContent: "center", paddingLeft: 4, paddingRight: 8 },
+  headerBackGlyph: { color: color.blue2, fontSize: 28, lineHeight: 32, fontWeight: "500" },
+
   // desktop .pill, as a label rather than a control (no caret)
   badge: {
     flexDirection: "row",
@@ -836,6 +901,10 @@ const styles = StyleSheet.create({
 
   // desktop .application-overlay: dims the board, anchors the island to the top
   islandScrim: { flex: 1, backgroundColor: "rgba(3,5,9,0.6)", paddingHorizontal: 14, justifyContent: "flex-start" },
+  // desktop .rowline
+  factRow: { flexDirection: "row", gap: 12, paddingVertical: 5 },
+  factLabel: { color: color.textFaint, fontSize: 11.5, width: 84, paddingTop: 1 },
+  factValue: { flex: 1, color: color.textDim, fontSize: 12.5, lineHeight: 17 },
   // desktop .app-island: 20px radius, lifted surface, deep shadow
   island: {
     borderWidth: 1,

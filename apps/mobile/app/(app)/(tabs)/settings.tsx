@@ -17,19 +17,8 @@ import { API_URL, AuthError } from "../../../src/api/client";
 import { AUTH_MODE } from "../../../src/auth/mode";
 import { useSession } from "../../../src/auth/session";
 import { Button, Label, Panel, Screen } from "../../../src/ui/components";
-import { AcctRow, Field } from "../../../src/ui/desktop";
+import { AcctRow, Field, ProviderRow, StatusLine } from "../../../src/ui/desktop";
 import { color, space, statusColor, text } from "../../../src/ui/theme";
-
-const field = {
-  backgroundColor: color.elev,
-  borderColor: color.border2,
-  borderWidth: 1,
-  borderRadius: 12,
-  paddingHorizontal: space.lg,
-  paddingVertical: space.md,
-  color: color.text,
-  fontSize: 15,
-} as const;
 
 export default function SettingsScreen() {
   const session = useSession();
@@ -123,25 +112,31 @@ export default function SettingsScreen() {
           ) : (
             <Text style={text.dim}>No mailbox connected yet — connect one and the board fills itself.</Text>
           )}
+          {/* desktop `.provbtn`: the provider picker is a row per mailbox kind,
+              icon tile and subline included — not a stack of plain buttons */}
           {meta.data?.features.microsoftConnect ? (
-            <Button
-              title={connectToken.isPending ? "Opening…" : "Connect Outlook / Hotmail"}
+            <ProviderRow
+              icon="✉"
+              name="Outlook / Hotmail"
+              hint="Microsoft 365, Outlook.com, Live, Hotmail"
               onPress={() => void connect("microsoft")}
               disabled={connectToken.isPending}
-              style={{ marginTop: space.sm }}
             />
           ) : null}
           {meta.data?.features.gmailConnect ? (
-            <Button
-              title={connectToken.isPending ? "Opening…" : "Connect Gmail"}
+            <ProviderRow
+              icon="✉"
+              name="Gmail"
+              hint="Google Workspace and personal Gmail"
               onPress={() => void connect("google")}
               disabled={connectToken.isPending}
-              kind="ghost"
             />
           ) : (
-            <Text style={text.faint}>Gmail is coming soon — it's waiting on Google's approval process.</Text>
+            <ProviderRow icon="✉" name="Gmail" hint="Waiting on Google's approval process" tag="Soon" />
           )}
-          {connectError ? <Text style={[text.faint, { color: statusColor.rejected }]}>{connectError}</Text> : null}
+          <StatusLine kind={connectError ? "error" : connectToken.isPending ? "busy" : "idle"}>
+            {connectError ?? (connectToken.isPending ? "Opening your browser…" : null)}
+          </StatusLine>
           <Text style={text.faint}>
             Connecting happens in your browser. Pipeline's server does the reading; this phone never holds your email password
             or mail access.
@@ -165,11 +160,10 @@ export default function SettingsScreen() {
             onPress={() => void exportData()}
             disabled={exporting}
           />
-          {exportError ? (
-            <Text style={[text.faint, { color: statusColor.rejected }]}>{exportError}</Text>
-          ) : (
-            <Text style={text.faint}>Yours to keep — nothing leaves your phone unless you choose where to send it.</Text>
-          )}
+          <StatusLine kind={exportError ? "error" : exporting ? "busy" : "idle"}>
+            {exportError ?? (exporting ? "Building your spreadsheet…" : null)}
+          </StatusLine>
+          <Text style={text.faint}>Yours to keep — nothing leaves your phone unless you choose where to send it.</Text>
         </Panel>
 
         <NotificationsPanel />
@@ -198,9 +192,9 @@ export default function SettingsScreen() {
               setConfirmText(v);
             }}
           />
-          {deleteAccount.isError ? (
-            <Text style={[text.faint, { color: statusColor.rejected }]}>Couldn't delete — check your connection and try again.</Text>
-          ) : null}
+          <StatusLine kind={deleteAccount.isError ? "error" : deleteAccount.isPending ? "busy" : "idle"}>
+            {deleteAccount.isError ? "Couldn't delete — check your connection and try again." : null}
+          </StatusLine>
           {/* desktop `.btn.reject-review`: destructive actions are tinted, never
               a solid slab — the weight comes from the type-to-arm gate above */}
           <Button

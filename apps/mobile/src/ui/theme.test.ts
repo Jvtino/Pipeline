@@ -7,7 +7,7 @@
 import { describe, it, expect } from "vitest";
 import { color as desktopColor } from "@pipeline/tokens";
 import { composite, contrastRatio } from "../lib/contrast";
-import { color } from "./theme";
+import { accent, color } from "./theme";
 
 // Every opaque surface small text lands on, as the eye receives it.
 const PAGE = desktopColor.bg;
@@ -34,6 +34,26 @@ describe("text contrast on every surface", () => {
 
   it("blue2 — every link and disclosure in the app — clears AA on a card", () => {
     expect(contrastRatio(color.blue2, CARD)).toBeGreaterThanOrEqual(AA_SMALL);
+  });
+
+  // The accents live outside the palette, so the per-surface loop above misses
+  // them — and they carry the words that matter most: what went wrong, and what
+  // worked. A failure message nobody can read is worse than no message.
+  for (const [name, surface] of Object.entries(SURFACES)) {
+    it(`the error accent clears AA on ${name}`, () => {
+      expect(contrastRatio(accent.err, surface)).toBeGreaterThanOrEqual(AA_SMALL);
+    });
+    it(`the success accent clears AA on ${name}`, () => {
+      expect(contrastRatio(accent.ok, surface)).toBeGreaterThanOrEqual(AA_SMALL);
+    });
+  }
+
+  it("the provider tag clears AA on its own blue wash", () => {
+    // the pill paints its own background, so it must be measured against that,
+    // not against the panel underneath
+    for (const under of [PANEL, ELEV, CARD]) {
+      expect(contrastRatio(accent.tag, composite("#2f81f7", 0.14, under))).toBeGreaterThanOrEqual(AA_SMALL);
+    }
   });
 
   it("documents WHY the phone departs from the desktop's faint colour", () => {

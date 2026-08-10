@@ -69,9 +69,16 @@ try {
   await page.goto(url, { waitUntil: "networkidle" });
   await page.waitForTimeout(2500);
 
+  // --- signed out: the desktop's brand row over a `.modal` -------------------
+  await shot("00-signed-out");
+  check("signed out shows the brand row, not a one-off hero", (await page.getByText("Job applications from your inbox").count()) > 0);
+  check("and states what the screen is for", (await page.getByText("Try the demo").count()) > 0);
+
   // --- onboarding -----------------------------------------------------------
-  await page.getByText("Try the demo").first().click();
-  await page.waitForTimeout(1000);
+  await page.getByRole("button", { name: "Try the demo" }).first().click();
+  await page.waitForTimeout(1200);
+  await shot("00b-welcome");
+  check("welcome opens with the modal heading pair", (await page.getByText("Three things worth knowing").count()) > 0);
   await page.getByText("Show me my board").first().click();
   await page.waitForTimeout(1500);
   await shot("01-board");
@@ -129,6 +136,9 @@ try {
   // --- adding a position by hand -------------------------------------------
   await page.getByLabel("Add position").first().click();
   await page.waitForTimeout(1000);
+  await shot("05a-add-modal");
+  check("the add modal opens with a heading and its reason", (await page.getByText("Add a position").count()) > 0);
+  check("and offers a way out beside the primary", (await page.getByRole("button", { name: "Cancel" }).count()) > 0);
   await page.getByPlaceholder("Acme Robotics").fill("Umbrella Labs");
   await page.getByPlaceholder("Staff Engineer").fill("iOS Engineer");
   await page.getByLabel("Status Interview").first().click();
@@ -164,6 +174,11 @@ try {
   await page.getByText("Settings", { exact: true }).first().click();
   await page.waitForTimeout(1000);
   await shot("09-settings");
+  // Providers render as `.provbtn` rows — icon tile, name, subline, optional
+  // tag. The demo reports both connect features OFF (you can't attach a real
+  // mailbox to a demo), so the only row it can show is the tagged Gmail one.
+  // The connectable variant is exercised by the same component, not here.
+  check("mailbox providers are rows, not bare buttons", (await page.getByLabel(/^Gmail\. .+\. Soon$/).count()) > 0);
   await page.getByPlaceholder("delete").fill("delete");
   await page.waitForTimeout(500);
   check("account deletion arms only on the typed word", (await page.getByRole("button", { name: "Delete my account" }).count()) > 0);

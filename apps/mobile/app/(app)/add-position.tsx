@@ -8,7 +8,7 @@ import { useAddPosition } from "../../src/api/mutations";
 import { hapticSelect } from "../../src/ui/feedback";
 import { toast } from "../../src/ui/toast";
 import { Button, Label, Panel, Screen, StatusDot } from "../../src/ui/components";
-import { Field } from "../../src/ui/desktop";
+import { Field, ModalActions, ModalHead, StatusLine } from "../../src/ui/desktop";
 import { color, radius, space, statusColor, statusLabel, text } from "../../src/ui/theme";
 
 export default function AddPositionScreen() {
@@ -36,6 +36,10 @@ export default function AddPositionScreen() {
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }}>
           <Panel style={{ gap: space.md }}>
+            {/* desktop `.modal`: an 18px heading over the line that says why */}
+            <ModalHead title="Add a position">
+              Track an application Pipeline didn't pick up from your inbox — one a recruiter raised by phone, say.
+            </ModalHead>
             {/* desktop `.field`: uppercase label, panel input, blue focus ring */}
             <Field label="Company" placeholder="Acme Robotics" value={company} onChangeText={setCompany} />
             <Field label="Role" placeholder="Staff Engineer" value={role} onChangeText={setRole} />
@@ -74,14 +78,21 @@ export default function AddPositionScreen() {
                 })}
               </View>
             </View>
-            {add.isError ? (
-              <Text style={[text.faint, { color: statusColor.rejected }]}>Couldn't save — check your connection and try again.</Text>
-            ) : null}
-            <Button
-              title={add.isPending ? "Adding…" : "Add position"}
-              onPress={submit}
-              disabled={add.isPending || !company.trim() || !role.trim()}
-            />
+            {/* desktop `.cmsg`: the modal speaks here, and holds the line so
+                the buttons never move under a thumb already reaching for them */}
+            <StatusLine kind={add.isError ? "error" : add.isPending ? "busy" : "idle"}>
+              {add.isError ? "Couldn't save — check your connection and try again." : add.isPending ? "Adding…" : null}
+            </StatusLine>
+            {/* desktop `.actions`: cancel first, then the primary, equal widths */}
+            <ModalActions>
+              <Button title="Cancel" kind="ghost" onPress={() => router.back()} style={{ flex: 1 }} />
+              <Button
+                title="Add position"
+                onPress={submit}
+                disabled={add.isPending || !company.trim() || !role.trim()}
+                style={{ flex: 1 }}
+              />
+            </ModalActions>
           </Panel>
         </ScrollView>
       </KeyboardAvoidingView>

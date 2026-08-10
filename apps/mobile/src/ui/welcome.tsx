@@ -3,11 +3,12 @@
 // because it IS the pitch. No carousel to swipe through: respect for the
 // user's time is part of the premium feel.
 import { useEffect, useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Button, FadeIn, Panel, Screen } from "./components";
+import { Button, FadeIn, Screen } from "./components";
+import { DesktopCard, ModalHead } from "./desktop";
 import { LogoMark } from "./logo";
-import { space, statusColor, text } from "./theme";
+import { color, space, statusColor, text } from "./theme";
 
 const KEY = "pipeline.welcomed.v1";
 
@@ -53,20 +54,33 @@ export function Welcome({ onDone }: { onDone: () => void }) {
   return (
     <Screen>
       <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: space.xl, gap: space.md }}>
-        <FadeIn style={{ alignItems: "center" }}>
-          <LogoMark size={64} />
-          <Text style={[text.hero, { textAlign: "center", marginTop: space.lg, marginBottom: space.xs }]}>Welcome to Pipeline</Text>
-          <Text style={[text.dim, { textAlign: "center", marginBottom: space.lg }]}>Three things worth knowing.</Text>
+        <FadeIn>
+          {/* the desktop's brand row — the same introduction every Pipeline
+              surface makes — rather than a one-off hero */}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: space.md, marginBottom: space.md }}>
+            <View style={styles.logoShadow}>
+              <LogoMark size={44} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.brandTitle}>Pipeline</Text>
+              <Text style={styles.brandTagline}>Job applications from your inbox</Text>
+            </View>
+          </View>
+          {/* desktop `.modal h2` + `.modal p` */}
+          <ModalHead title="Three things worth knowing">Then you're straight onto your board.</ModalHead>
         </FadeIn>
         {PROMISES.map((p, i) => (
           <FadeIn key={p.title} delay={120 + i * 110}>
-            <Panel style={{ flexDirection: "row", gap: space.lg }}>
-              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: p.dot, marginTop: 6 }} />
-              <View style={{ flex: 1, gap: 4 }}>
-                <Text style={[text.base, { fontWeight: "600" }]}>{p.title}</Text>
-                <Text style={text.dim}>{p.body}</Text>
+            {/* the desktop's card surface, not a flat panel */}
+            <DesktopCard>
+              <View style={{ flexDirection: "row", gap: space.md, padding: 16 }}>
+                <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: p.dot, marginTop: 5 }} />
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={{ color: color.text, fontSize: 14, fontWeight: "600" }}>{p.title}</Text>
+                  <Text style={text.dim}>{p.body}</Text>
+                </View>
               </View>
-            </Panel>
+            </DesktopCard>
           </FadeIn>
         ))}
         <FadeIn delay={480}>
@@ -76,3 +90,16 @@ export function Welcome({ onDone }: { onDone: () => void }) {
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  logoShadow: {
+    borderRadius: 12,
+    shadowColor: color.blue,
+    shadowOpacity: 0.4,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 6,
+  },
+  brandTitle: { color: color.text, fontSize: 19, fontWeight: "700", letterSpacing: -0.2 },
+  brandTagline: { color: color.textDim, fontSize: 12.5, marginTop: 1 },
+});

@@ -19,6 +19,20 @@ const color = { ...desktopColor, textFaint: "#7482a0" } as const;
 
 export { color, statusColor, statusLabel, radius, space, font, shadow, STATUSES };
 
+/** Three accents the palette proper doesn't carry, taken from the desktop's own
+ *  CSS: `.cmsg.err` / `.cmsg.ok` (the colours an inline message turns) and the
+ *  `.prov .tag` pill. Named here rather than inlined per screen so they can't
+ *  drift, and so `theme.test.ts` can hold them to the same contrast floor as
+ *  everything else. */
+export const accent = {
+  err: "#ff7d90",
+  ok: "#5fe0b0",
+  tag: "#9cc2ff",
+  /** the wash `tag` sits on — a blue at 14% over the surface beneath */
+  tagBg: "rgba(47,129,247,0.14)",
+  tagBorder: "rgba(47,129,247,0.3)",
+} as const;
+
 /** Body text style everything inherits from (desktop: 15px/1.5 system stack). */
 export const text = {
   base: { color: color.text, fontSize: font.size.md, lineHeight: font.size.md * font.lineHeight },

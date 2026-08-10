@@ -1,10 +1,21 @@
-// A one-message toast: confirmation for actions whose result isn't already
-// obvious on screen, and failures. Imperative `toast()` from anywhere; the
-// single Host lives in the root layout. Auto-dismisses; never stacks (a second
-// message replaces the first — this is a whisper channel, not a log).
+// A one-message toast, kept deliberately rare.
+//
+// The desktop has no toast at all — it speaks through `.cmsg`, an inline line
+// inside the modal that turns red on failure and green on success. That's the
+// better pattern and it's now used everywhere the phone can: the add-position
+// modal, sign-in, sign-up, password reset, connect-a-mailbox, export, delete.
+//
+// It can't cover one case. A phone modal *dismisses* on success and returns you
+// to the board, so a line inside it has nobody left to read it. That's what this
+// is for, and only that — so it wears the desktop's `.cmsg` colours on the
+// `.modal` surface, and says the same kind of thing.
+//
+// Imperative `toast()` from anywhere; the single Host lives in the root layout.
+// Auto-dismisses; never stacks (a second message replaces the first — this is a
+// whisper channel, not a log).
 import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Animated, Easing, Platform, Text, View } from "react-native";
-import { color, radius, space, statusColor, text } from "./theme";
+import { accent, color, space } from "./theme";
 
 type Kind = "success" | "error";
 let emit: (msg: string, kind: Kind) => void = () => {};
@@ -48,16 +59,25 @@ export function ToastHost() {
         style={{
           opacity: progress,
           transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }],
+          // desktop `.modal`: elevated surface, border-2, 18px radius
           backgroundColor: color.elev,
-          borderColor: current.kind === "error" ? `${statusColor.rejected}88` : color.border2,
+          borderColor: color.border2,
           borderWidth: 1,
-          borderRadius: radius.md,
+          borderRadius: 18,
           paddingHorizontal: space.lg,
           paddingVertical: space.md,
           maxWidth: "86%",
+          shadowColor: "#000",
+          shadowOpacity: 0.45,
+          shadowRadius: 20,
+          shadowOffset: { width: 0, height: 10 },
+          elevation: 8,
         }}
       >
-        <Text style={[text.base, current.kind === "error" && { color: statusColor.rejected }]}>{current.msg}</Text>
+        {/* desktop `.cmsg.ok` / `.cmsg.err` — the same two colours it uses */}
+        <Text style={{ fontSize: 13.5, lineHeight: 19, color: current.kind === "error" ? accent.err : accent.ok }}>
+          {current.msg}
+        </Text>
       </Animated.View>
     </View>
   );

@@ -23,7 +23,7 @@ import { LogoMark } from "./logo";
 import { StatusDot } from "./components";
 // the tile list itself is pure (and unit-tested) — this file only dresses it
 import { statTiles } from "../lib/board";
-import { color, radius, space, statusColor } from "./theme";
+import { accent, color, radius, space, statusColor } from "./theme";
 
 /* ---------------------------------------------------------------------------
    BRAND HEADER — desktop `header.top`: 42px logo, 19px/700 title with a -0.2
@@ -324,6 +324,95 @@ export function AcctRow({ children, style }: { children: ReactNode; style?: Styl
 }
 
 /* ---------------------------------------------------------------------------
+   MODAL CHROME — desktop `.modal`: an elevated 18px-radius surface that opens
+   with an 18px heading and a 13.5px dim line saying what it's for, and closes
+   with an `.actions` row of two equal-width buttons. Every "do a thing" surface
+   in the desktop app is built this way; the phone's were generic panels.
+   ------------------------------------------------------------------------- */
+
+/** Desktop `.modal h2` + `.modal p` — the heading pair every modal opens with. */
+export function ModalHead({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={styles.modalTitle}>{title}</Text>
+      {children ? <Text style={styles.modalSub}>{children}</Text> : null}
+    </View>
+  );
+}
+
+/** Desktop `.modal .actions` — equal-width buttons, cancel first. */
+export function ModalActions({ children }: { children: ReactNode }) {
+  return <View style={styles.modalActions}>{children}</View>;
+}
+
+/** Desktop `.cmsg` — the inline status line a modal speaks through. This is the
+ *  desktop's whole feedback mechanism: no toasts, just a line under the form
+ *  that turns red on failure and green on success. It reserves its own height so
+ *  appearing never shifts the buttons under the user's thumb. */
+export function StatusLine({ kind, children }: { kind: "error" | "ok" | "busy" | "idle"; children?: ReactNode }) {
+  return (
+    <Text
+      style={[
+        styles.cmsg,
+        kind === "error" && styles.cmsgErr,
+        kind === "ok" && styles.cmsgOk,
+        kind === "busy" && styles.cmsgBusy,
+      ]}
+      accessibilityLiveRegion={kind === "idle" ? "none" : "polite"}
+      accessibilityRole={kind === "error" ? "alert" : undefined}
+    >
+      {children ?? " "}
+    </Text>
+  );
+}
+
+/** Desktop `.provbtn` — a mailbox provider offered for connection: icon tile,
+ *  name over a subline, and an optional tag pill on the right. */
+export function ProviderRow({
+  icon,
+  name,
+  hint,
+  tag,
+  onPress,
+  disabled,
+}: {
+  icon: string;
+  name: string;
+  hint: string;
+  tag?: string;
+  onPress?: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled || !onPress}
+      accessibilityRole={onPress ? "button" : undefined}
+      accessibilityLabel={`${name}. ${hint}${tag ? `. ${tag}` : ""}`}
+      accessibilityState={{ disabled: disabled === true }}
+      style={({ pressed }) => [
+        styles.provRow,
+        pressed && { borderColor: color.blue, backgroundColor: "rgba(47,129,247,0.09)" },
+        disabled && { opacity: 0.55 },
+      ]}
+    >
+      <View style={styles.provIcon}>
+        {/* decorative furniture in a fixed 34pt tile, as on the desktop — it
+            must not grow past its own box at large Dynamic Type */}
+        <Text style={{ fontSize: 15 }} allowFontScaling={false}>
+          {icon}
+        </Text>
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.provName}>{name}</Text>
+        <Text style={styles.provHint}>{hint}</Text>
+      </View>
+      {tag ? <Text style={styles.provTag}>{tag}</Text> : null}
+    </Pressable>
+  );
+}
+
+/* ---------------------------------------------------------------------------
    FIELDS — desktop `.field` and `.search`: panel-coloured input on a hairline
    border, and a focus state that both recolours the border and lays a soft blue
    ring around it. That focus ring is the desktop's most-repeated affordance;
@@ -554,6 +643,51 @@ const styles = StyleSheet.create({
     borderTopColor: color.border,
     paddingTop: 14,
   },
+  // desktop .modal h2 / .modal p
+  modalTitle: { color: color.text, fontSize: 18, fontWeight: "700", lineHeight: 23 },
+  modalSub: { color: color.textDim, fontSize: 13.5, lineHeight: 19 },
+  // desktop .modal .actions: two equal-width buttons, 9px apart
+  modalActions: { flexDirection: "row", gap: 9 },
+  // desktop .cmsg: 12px, holds its line so nothing jumps when it fills
+  cmsg: { fontSize: 12, lineHeight: 17, minHeight: 17, color: "transparent" },
+  cmsgErr: { color: accent.err },
+  cmsgOk: { color: accent.ok },
+  cmsgBusy: { color: color.textDim },
+
+  // desktop .provbtn: 12px padding, 12px radius, faintly lit
+  provRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: color.border,
+    borderRadius: 12,
+    backgroundColor: "rgba(255,255,255,0.02)",
+  },
+  provIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 9,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(255,255,255,0.05)",
+  },
+  provName: { color: color.text, fontSize: 13.5, fontWeight: "700" },
+  provHint: { color: color.textFaint, fontSize: 11.5, marginTop: 1 },
+  provTag: {
+    color: accent.tag,
+    fontSize: 10.5,
+    fontWeight: "700",
+    backgroundColor: accent.tagBg,
+    borderWidth: 1,
+    borderColor: accent.tagBorder,
+    borderRadius: radius.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    overflow: "hidden",
+  },
+
   // desktop .field: 11px/800 uppercase label, panel-coloured 13.5px input
   fieldLabel: { color: color.textDim, fontSize: 11, fontWeight: "800", letterSpacing: 0.55, textTransform: "uppercase" },
   fieldInput: {

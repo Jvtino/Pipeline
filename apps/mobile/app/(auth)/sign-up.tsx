@@ -2,14 +2,14 @@
 // verification code. Dev builds have no separate sign-up — dev login creates
 // the account — so they bounce back to sign-in.
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, Text, TextInput } from "react-native";
-import { Link, Redirect, useRouter } from "expo-router";
+import { Text } from "react-native";
+import { Redirect, useRouter } from "expo-router";
 import { useSignUp } from "@clerk/clerk-expo";
 import { AUTH_MODE } from "../../src/auth/mode";
-import { Button, Panel, Screen } from "../../src/ui/components";
-import { Field } from "../../src/ui/desktop";
-import { color, space, text } from "../../src/ui/theme";
-
+import { Button } from "../../src/ui/components";
+import { AuthLink, AuthShell } from "../../src/ui/authshell";
+import { Field, StatusLine } from "../../src/ui/desktop";
+import { color, text } from "../../src/ui/theme";
 
 function ClerkSignUp() {
   const { signUp, setActive, isLoaded } = useSignUp();
@@ -52,52 +52,36 @@ function ClerkSignUp() {
       }
     });
 
+  if (stage === "verify") {
+    return (
+      <AuthShell title="Check your email" subtitle={`We sent a verification code to ${email.trim()}.`}>
+        <Field label="Verification code" placeholder="123456" keyboardType="number-pad" value={code} onChangeText={setCode} />
+        <StatusLine kind={error ? "error" : busy ? "busy" : "idle"}>{error ?? (busy ? "Verifying…" : null)}</StatusLine>
+        <Button title="Verify" onPress={verify} disabled={busy || code.length < 4} />
+      </AuthShell>
+    );
+  }
+
   return (
-    <Screen>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={{ flex: 1, justifyContent: "center", padding: space.xl }}
-      >
-        <Text style={[text.hero, { textAlign: "center", marginBottom: space.xxl }]}>Create your account</Text>
-        <Panel style={{ gap: space.md }}>
-          {stage === "form" ? (
-            <>
-              <Field
-                placeholder="Email"
-                autoCapitalize="none"
-                keyboardType="email-address"
-                value={email}
-                onChangeText={setEmail}
-              />
-              <Field
-                placeholder="Password"
-                secureTextEntry
-                autoComplete="new-password"
-                value={password}
-                onChangeText={setPassword}
-              />
-              {error ? <Text style={[text.faint, { color: "#f0556b" }]}>{error}</Text> : null}
-              <Button title={busy ? "Creating…" : "Create account"} onPress={create} disabled={busy || !email || !password} />
-              <Link href="/(auth)/sign-in" style={[text.dim, { color: color.blue2, textAlign: "center" }]}>
-                Already have an account? Sign in
-              </Link>
-            </>
-          ) : (
-            <>
-              <Text style={text.dim}>We emailed a verification code to {email.trim()}.</Text>
-              <Field
-                placeholder="Verification code"
-                keyboardType="number-pad"
-                value={code}
-                onChangeText={setCode}
-              />
-              {error ? <Text style={[text.faint, { color: "#f0556b" }]}>{error}</Text> : null}
-              <Button title={busy ? "Verifying…" : "Verify"} onPress={verify} disabled={busy || code.length < 4} />
-            </>
-          )}
-        </Panel>
-      </KeyboardAvoidingView>
-    </Screen>
+    <AuthShell
+      title="Create your account"
+      subtitle="Connect a mailbox afterwards and your board fills itself — or start by hand."
+      footer={
+        <AuthLink href="/(auth)/sign-in">Already have an account? Sign in</AuthLink>
+      }
+    >
+      <Field
+        label="Email"
+        placeholder="you@example.com"
+        autoCapitalize="none"
+        keyboardType="email-address"
+        value={email}
+        onChangeText={setEmail}
+      />
+      <Field label="Password" placeholder="At least 8 characters" secureTextEntry autoComplete="new-password" value={password} onChangeText={setPassword} />
+      <StatusLine kind={error ? "error" : busy ? "busy" : "idle"}>{error ?? (busy ? "Creating…" : null)}</StatusLine>
+      <Button title="Create account" onPress={create} disabled={busy || !email || !password} />
+    </AuthShell>
   );
 }
 

@@ -25,6 +25,7 @@ import {
   getMailConnectionSecret,
   deleteUser,
   type Database,
+  deleteManualApplication,
 } from "@pipeline/db";
 import { fetchTransport, type HttpTransport, type OAuthTokens } from "@pipeline/providers";
 import { requireUser, rateLimited, clearSessionCookie } from "./auth";
@@ -131,6 +132,23 @@ export function registerMobileRoutes(app: FastifyInstance, d: MobileRouteDeps): 
     const application = await setStatusOverride(d.db, user.id, threadId, status);
     if (!application) return reply.code(404).send({ error: "application not found" });
     return { application };
+  });
+
+  // Remove a hand-added position — the mobile twin of the desktop's
+  // "Remove position" (`.rm-manual`). Synced records are refused with a 400
+  // rather than silently kept: deleting one would only resurrect it on the
+  // next sync, and an API that "succeeds" without doing the thing is worse
+  // than one that says why it won't.
+  app.delete("/api/applications/:threadId", rateLimited(30), async (req, reply) => {
+    const user = requireUser(req, reply);
+    if (!user) return reply;
+    const threadId = (req.params as { threadId?: string }).threadId ?? "";
+    if (!threadId.startsWith("manual:")) {
+      return reply.code(400).send({ error: "only hand-added positions can be removed; synced ones come back with the mail" });
+    }
+    const removed = await deleteManualApplication(d.db, user.id, threadId);
+    if (!removed) return reply.code(404).send({ error: "application not found" });
+    return { ok: true };
   });
 
   app.post("/api/applications", rateLimited(30), async (req, reply) => {

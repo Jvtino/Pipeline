@@ -73,6 +73,22 @@ export function useAddPosition() {
   });
 }
 
+/** Remove a hand-added position — the desktop's `.rm-manual`, as a mutation.
+ *  The server refuses synced records (they'd resurrect on the next sync), so
+ *  the UI only offers this on `app.manual` ones. */
+export function useRemovePosition() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (threadId: string) =>
+      request(`/api/applications/${encodeURIComponent(threadId)}`, okEnvelope, { method: "DELETE" }),
+    onSuccess: () => {
+      hapticSuccess();
+      void qc.invalidateQueries({ queryKey: ["board"] });
+    },
+    onError: () => hapticError(),
+  });
+}
+
 /** Resolve a review-queue item: confirm keeps the status, 'set' also overrides. */
 export function useResolveReview() {
   const qc = useQueryClient();

@@ -4,18 +4,19 @@
 // interview), the ≤600-char snippet, and message previews with attachment
 // metadata + open-in-mailbox links. The record itself comes from the board
 // cache — no extra fetch for the header.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Linking, Pressable, ScrollView, Text, View } from "react-native";
-import { Stack, useLocalSearchParams } from "expo-router";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import type { Application, Status } from "@pipeline/contracts";
 import { useBoard, useEvents, useMessages } from "../../../src/api/queries";
-import { useOverrideStatus } from "../../../src/api/mutations";
+import { useOverrideStatus, useRemovePosition } from "../../../src/api/mutations";
 import { daysUntil, localToday, parseInterview, untilLabel } from "../../../src/lib/calendar";
 import { formatDate, senderName } from "../../../src/lib/format";
 import { Avatar, EmptyState, Label, Panel, Screen } from "../../../src/ui/components";
-import { FactRow, TimelineNote, TimelineRail, TimelineRows, TimelineWell } from "../../../src/ui/desktop";
+import { FactRow, StatusLine, TimelineNote, TimelineRail, TimelineRows, TimelineWell } from "../../../src/ui/desktop";
 import { StatusMenu, StatusPillButton } from "../../../src/ui/statusmenu";
-import { color, space, statusColor, statusLabel, text } from "../../../src/ui/theme";
+import { toast } from "../../../src/ui/toast";
+import { accent, color, space, statusColor, statusLabel, text } from "../../../src/ui/theme";
 
 const open = (url: string) => void Linking.openURL(url).catch(() => {});
 
@@ -151,7 +152,7 @@ export default function ApplicationDetail() {
           </Panel>
         ) : null}
 
-        {app.manual ? <Text style={[text.faint, { textAlign: "center" }]}>Added by hand — no email thread attached.</Text> : null}
+        {app.manual ? <RemoveManual threadId={threadId} /> : null}
       </ScrollView>
       <StatusMenu
         visible={menuOpen}
@@ -164,6 +165,62 @@ export default function ApplicationDetail() {
         }}
       />
     </Screen>
+  );
+}
+
+/** The desktop's `.rm-manual` — "Remove position", offered only on hand-added
+ *  records (synced ones would resurrect on the next sync; the server refuses
+ *  them too). Two taps on purpose: the first arms, the second deletes, and the
+ *  arm disarms itself — a slip of the thumb must not destroy data. */
+function RemoveManual({ threadId }: { threadId: string }) {
+  const remove = useRemovePosition();
+  const router = useRouter();
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const t = setTimeout(() => setArmed(false), 4000);
+    return () => clearTimeout(t);
+  }, [armed]);
+  return (
+    <View style={{ gap: space.sm }}>
+      <Text style={[text.faint, { textAlign: "center" }]}>Added by hand — no email thread attached.</Text>
+      <Pressable
+        onPress={() => {
+          if (!armed) return setArmed(true);
+          remove.mutate(threadId, {
+            onSuccess: () => {
+              toast("Removed from your board");
+              router.back();
+            },
+          });
+        }}
+        disabled={remove.isPending}
+        accessibilityRole="button"
+        accessibilityLabel={armed ? "Tap again to confirm removal" : "Remove this position"}
+        accessibilityState={{ disabled: remove.isPending }}
+        style={({ pressed }) => [
+          {
+            alignSelf: "center",
+            minHeight: 44,
+            justifyContent: "center",
+            paddingHorizontal: 14,
+            borderRadius: 9,
+            borderWidth: 1,
+            // desktop .rm-manual: red-tinted border and wash, #ff7d90 label
+            borderColor: armed ? "rgba(240,85,107,0.6)" : "rgba(240,85,107,0.3)",
+            backgroundColor: armed ? "rgba(240,85,107,0.16)" : "rgba(240,85,107,0.08)",
+          },
+          (pressed || remove.isPending) && { opacity: 0.7 },
+        ]}
+      >
+        <Text style={{ color: accent.err, fontSize: 12.5, fontWeight: "600" }}>
+          {remove.isPending ? "Removing…" : armed ? "Tap again to confirm" : "Remove this position"}
+        </Text>
+      </Pressable>
+      <StatusLine kind={remove.isError ? "error" : "idle"}>
+        {remove.isError ? "Couldn't remove — check your connection and try again." : null}
+      </StatusLine>
+    </View>
   );
 }
 

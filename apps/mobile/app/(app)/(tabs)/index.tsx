@@ -95,7 +95,7 @@ export default function BoardScreen() {
         // measured here, not guessed: the column count is the desktop's own
         // auto-fill arithmetic against the list's real width
         onLayout={(e) => setListWidth(e.nativeEvent.layout.width - space.lg * 2)}
-        contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xxl, flexGrow: 1 }}
+        contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 104, flexGrow: 1 }}
         refreshControl={
           <RefreshControl refreshing={board.isRefetching} onRefresh={() => void board.refetch()} tintColor={color.blue} />
         }

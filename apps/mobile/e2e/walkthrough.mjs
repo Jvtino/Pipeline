@@ -161,6 +161,20 @@ try {
   await shot("05-added");
   check("the new position reaches the board", (await page.getByText("Umbrella Labs").count()) > 0);
 
+  // --- and can be REMOVED again (desktop's rm-manual; synced records can't) --
+  await page.getByLabel(/iOS Engineer at Umbrella Labs/).first().click();
+  await page.waitForTimeout(900);
+  await page.getByText("Open full details").first().click();
+  await page.waitForTimeout(1200);
+  await page.getByLabel("Remove this position").click();
+  await page.waitForTimeout(400);
+  check("remove: first tap only ARMS", (await page.getByText("Tap again to confirm").count()) > 0);
+  await page.getByLabel("Tap again to confirm removal").click();
+  await page.waitForTimeout(1400);
+  await shot("05b-removed");
+  check("remove: second tap deletes and returns", (await page.getByText("Removed from your board").count()) > 0);
+  check("remove: the record is gone from the board", (await page.getByText("Umbrella Labs").count()) === 0);
+
   // --- review queue ---------------------------------------------------------
   await page.getByText("Alerts", { exact: true }).first().click();
   await page.waitForTimeout(1100);

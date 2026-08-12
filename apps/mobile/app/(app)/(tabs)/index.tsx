@@ -1,6 +1,7 @@
 // The board: the desktop's brand header and six stat tiles over server-grouped
-// company cards. The tiles filter; search filters; a role row expands its
-// history in an island; holding a card picks it up so the board can be
+// company cards. A card is the COMPANY — tapping it opens an island listing
+// that company's positions, and tapping one of those opens its history. The
+// tiles filter; search filters; holding a card picks it up so the board can be
 // arranged by hand (that arrangement is device-local and replaced pinning).
 // Offline shows the persisted cache + a banner.
 import { useMemo, useState } from "react";
@@ -10,7 +11,7 @@ import { useRouter } from "expo-router";
 import type { Application, CompanyGroup, Status } from "@pipeline/contracts";
 import { useBoard, useEvents } from "../../../src/api/queries";
 import { AuthError } from "../../../src/api/client";
-import { CARD_GAP, boardColumns, filterBoard, filterByStatus } from "../../../src/lib/board";
+import { CARD_GAP, HEADLINE_ORDER, boardColumns, filterBoard, filterByStatus, sortByStage } from "../../../src/lib/board";
 import { applyOrder, orderKey } from "../../../src/lib/dragboard";
 import { useBoardOrder } from "../../../src/lib/boardorder";
 import { parseInterview } from "../../../src/lib/calendar";
@@ -19,10 +20,10 @@ import { Avatar, BoardSkeleton, Button, EmptyState, ErrorState, FadeIn, Screen, 
 import { DragBoard, PICKUP_MS } from "../../../src/ui/dragboard";
 import {
   BrandHeader,
-  Chevron,
   DesktopCard,
   Excerpt,
   FactRow,
+  PositionRow,
   RoleIsland,
   SearchField,
   SectionLabel,
@@ -40,9 +41,13 @@ export default function BoardScreen() {
   const { order, isLoaded: orderLoaded, save } = useBoardOrder();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<Status | null>(null);
-  // Which role's history is open. It lives at the list level, not inside a
-  // card: the island has to outlive the card that opened it.
-  const [open, setOpen] = useState<{ company: string; app: Application } | null>(null);
+  // What the island is showing, held as KEYS rather than as the records
+  // themselves: a refresh replaces every object on the board, and an island
+  // holding the old copy would quietly show yesterday's stage. It also lives at
+  // the list level, not inside a card — the island outlives the card that
+  // opened it.
+  const [openCompany, setOpenCompany] = useState<string | null>(null);
+  const [openThread, setOpenThread] = useState<string | null>(null);
   // The list's own inner width, so the grid can do the desktop's auto-fill
   // arithmetic instead of assuming a phone. 0 until first layout.
   const [listWidth, setListWidth] = useState(0);
@@ -51,6 +56,14 @@ export default function BoardScreen() {
     () => (board.data ? applyOrder(filterByStatus(filterBoard(board.data.groups, query), status), orderKey, order) : []),
     [board.data, query, status, order],
   );
+  // If the open company drops off the board (a refresh, a filter), the island
+  // closes itself rather than showing a record that is no longer there.
+  const openGroup = openCompany ? (groups.find((g) => orderKey(g) === openCompany) ?? null) : null;
+  const openApp = openGroup && openThread ? (openGroup.applications.find((a) => a.threadId === openThread) ?? null) : null;
+  const closeIsland = () => {
+    setOpenCompany(null);
+    setOpenThread(null);
+  };
   const columns = boardColumns(listWidth);
   // Rearranging a filtered board would be a lie: the cards being hidden still
   // have positions, and dropping one "third from the top" of four visible
@@ -128,8 +141,8 @@ export default function BoardScreen() {
             compact={columns > 1}
             dragging={dragging}
             arranging={arranging}
-            openThread={open?.app.threadId ?? null}
-            onOpenRole={(a) => setOpen({ company: g.company, app: a })}
+            open={openCompany === orderKey(g)}
+            onOpen={() => setOpenCompany(orderKey(g))}
           />
         )}
       />
@@ -154,18 +167,21 @@ export default function BoardScreen() {
       >
         <Text style={{ color: color.white, fontSize: 28, lineHeight: 30, fontWeight: "600" }}>＋</Text>
       </Pressable>
-      {open ? (
+      {openGroup && openApp ? (
         <RoleHistoryIsland
-          key={open.app.threadId}
-          company={open.company}
-          app={open.app}
-          onClose={() => setOpen(null)}
+          key={openApp.threadId}
+          company={openGroup.company}
+          app={openApp}
+          onClose={closeIsland}
+          onBack={() => setOpenThread(null)}
           onOpenDetail={() => {
-            const id = open.app.threadId;
-            setOpen(null);
+            const id = openApp.threadId;
+            closeIsland();
             router.push(`/(app)/application/${encodeURIComponent(id)}`);
           }}
         />
+      ) : openGroup ? (
+        <CompanyIsland key={openCompany!} group={openGroup} onClose={closeIsland} onOpenRole={setOpenThread} />
       ) : null}
     </Screen>
   );
@@ -182,11 +198,13 @@ function RoleHistoryIsland({
   company,
   app,
   onClose,
+  onBack,
   onOpenDetail,
 }: {
   company: string;
   app: Application;
   onClose: () => void;
+  onBack: () => void;
   onOpenDetail: () => void;
 }) {
   const events = useEvents(app.threadId);
@@ -216,6 +234,7 @@ function RoleHistoryIsland({
       // the desktop's `.detail-actions` line
       footer={`First seen ${formatDate(app.firstSeen)} · last activity ${formatDate(app.lastActivity)}`}
       onClose={onClose}
+      onBack={onBack}
       onOpenDetail={onOpenDetail}
     >
       {facts.length ? (
@@ -252,57 +271,101 @@ function RoleHistoryIsland({
   );
 }
 
+/** The company's island: every position it has, and nothing else. This is what
+ *  a card used to hold — moved off the board so a card can be the company and
+ *  only the company, and given the full width of the island so a job title has
+ *  room to be a job title.
+ *
+ *  Positions are listed in the board's own status order (the most interesting
+ *  first), because "where do I stand with this company" is answered by the
+ *  offer or the interview, not by whichever email arrived last. */
+function CompanyIsland({
+  group,
+  onClose,
+  onOpenRole,
+}: {
+  group: CompanyGroup;
+  onClose: () => void;
+  onOpenRole: (threadId: string) => void;
+}) {
+  const apps = useMemo(() => sortByStage(group.applications), [group.applications]);
+  const first = apps.reduce((min, a) => (a.firstSeen < min ? a.firstSeen : min), apps[0]?.firstSeen ?? "");
+  const last = apps.reduce((max, a) => (a.lastActivity > max ? a.lastActivity : max), "");
+  return (
+    <RoleIsland
+      visible
+      company={group.company}
+      domain={group.domain}
+      role={apps.length === 1 ? "1 position" : `${apps.length} positions`}
+      footer={first ? `First seen ${formatDate(first)} · last activity ${formatDate(last)}` : undefined}
+      onClose={onClose}
+    >
+      <SectionLabel>Positions</SectionLabel>
+      <View style={{ marginTop: 6 }}>
+        {apps.map((a) => (
+          <PositionRow
+            key={a.threadId}
+            role={a.role}
+            status={a.status}
+            statusLabel={statusLabel[a.status]}
+            age={relativeAge(a.lastActivity)}
+            onPress={() => onOpenRole(a.threadId)}
+          />
+        ))}
+      </View>
+    </RoleIsland>
+  );
+}
+
 function CompanyCard({
   group,
   compact,
   dragging,
   arranging,
-  openThread,
-  onOpenRole,
+  open,
+  onOpen,
 }: {
   group: CompanyGroup;
-  /** In a multi-column grid a card is roughly half a phone wide. The desktop's
-   *  side-by-side header doesn't survive that, so the mark moves above the name
-   *  and the role rows stack their age under the title. Same parts, restacked. */
+  /** In a multi-column grid a card is roughly half a phone wide, so the mark
+   *  moves above the name instead of sitting beside it. Same parts, restacked. */
   compact?: boolean;
   /** True while this card is the one in the air. */
   dragging?: boolean;
   /** Whether holding a card picks it up right now (off while filtering). */
   arranging?: boolean;
-  /** The role whose island is open — its row stays lit while it is. */
-  openThread: string | null;
-  onOpenRole: (a: CompanyGroup["applications"][number]) => void;
+  /** True while this company's island is the one open. */
+  open?: boolean;
+  onOpen: () => void;
 }) {
   // one dot per distinct status, board order — the company's story at a glance
   const distinct = [...new Set(group.applications.map((a) => a.status))];
-  // desktop's HEADLINE_ORDER: the most exciting status wears the avatar ring
-  const headline = (["offer", "interview", "applied", "cancelled", "rejected"] as Status[]).find((s) => distinct.includes(s));
+  // desktop's HEADLINE_ORDER: the most exciting status wears the emblem's ring
+  const headline = HEADLINE_ORDER.find((s) => distinct.includes(s));
+  const count = group.applications.length;
   // A hold is the start of a drag, so it must not also read as a tap when the
   // finger lifts without moving — RN suppresses onPress once onLongPress fires.
   const holdProps = arranging ? { onLongPress: () => {}, delayLongPress: PICKUP_MS - 20 } : null;
   return (
-    <DesktopCard pinned={dragging}>
+    <DesktopCard pinned={dragging || open}>
       <Pressable
+        onPress={onOpen}
         accessibilityRole="button"
-        accessibilityLabel={arranging ? `${group.company}. Hold and drag to move this card.` : group.company}
+        accessibilityLabel={
+          `${group.company}, ${count === 1 ? "1 position" : `${count} positions`}. Open its positions.` +
+          (arranging ? " Hold and drag to move this card." : "")
+        }
         {...holdProps}
         // desktop .chead: 15px/16px padding, 12px gap
         style={
           compact
-            ? { paddingHorizontal: 13, paddingTop: 13, paddingBottom: 12, gap: 9 }
+            ? { paddingHorizontal: 13, paddingTop: 13, paddingBottom: 13, gap: 9 }
             : { flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: 16, paddingVertical: 15 }
         }
       >
         {/* narrow: mark and status dots share the top line, name goes beneath */}
         <View style={compact ? { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" } : undefined}>
           <Avatar company={group.company} domain={group.domain} size={compact ? 36 : 40} ring={headline} />
-          {compact ? (
-            <View style={{ flexDirection: "row", gap: 4, paddingTop: 4 }}>
-              {distinct.map((s) => (
-                <StatusDot key={s} status={s} size={7} />
-              ))}
-            </View>
-          ) : null}
+          {compact ? <SummaryDots statuses={distinct} /> : null}
         </View>
         <View style={compact ? undefined : { flex: 1 }}>
           {/* desktop .cname: 15.5px / 720 weight / -0.2 tracking */}
@@ -313,78 +376,21 @@ function CompanyCard({
             {group.company}
           </Text>
           <Text style={{ color: color.textDim, fontSize: 12, marginTop: 2 }} numberOfLines={1}>
-            {group.applications.length === 1 ? "1 position" : `${group.applications.length} positions`}
+            {count === 1 ? "1 position" : `${count} positions`}
           </Text>
         </View>
-        {compact ? null : (
-          <View style={{ flexDirection: "row", gap: 4 }}>
-            {distinct.map((s) => (
-              <StatusDot key={s} status={s} size={7} />
-            ))}
-          </View>
-        )}
+        {compact ? null : <SummaryDots statuses={distinct} />}
       </Pressable>
-      {/* desktop .roles: rows sit in their own bordered well, 11px gaps */}
-      <View
-        style={{
-          borderTopWidth: 1,
-          borderTopColor: color.border,
-          paddingHorizontal: compact ? 5 : 8,
-          paddingTop: 5,
-          paddingBottom: 9,
-        }}
-      >
-        {group.applications.map((a) => (
-          <View key={a.threadId}>
-            <Pressable
-              onPress={() => onOpenRole(a)}
-              accessibilityRole="button"
-              accessibilityLabel={`${a.role} at ${group.company}, ${statusLabel[a.status]}. Open its history.`}
-              {...holdProps}
-              // desktop .role: 48px tall, 11px gap, 11px radius, tinted on press
-              style={({ pressed }) => [
-                {
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: compact ? 8 : 11,
-                  // the desktop's 48px rhythm as a FLOOR, not a cap — a hard
-                  // height clips the title at large Dynamic Type sizes
-                  minHeight: 48,
-                  paddingVertical: 6,
-                  paddingHorizontal: compact ? 7 : 9,
-                  borderRadius: 11,
-                },
-                (pressed || openThread === a.threadId) && { backgroundColor: "rgba(255,255,255,0.035)" },
-              ]}
-            >
-              <StatusDot status={a.status} size={9} />
-              <View style={{ flex: 1 }}>
-                {/* desktop .rtitle: 14px / 600, single line. Narrow columns give
-                    it two lines and drop the age underneath, rather than
-                    truncating every title to a word and a half. */}
-                <Text
-                  style={{ color: color.text, fontSize: compact ? 13 : 14, fontWeight: "600" }}
-                  numberOfLines={compact ? 2 : 1}
-                >
-                  {a.role}
-                </Text>
-                {compact ? (
-                  <Text style={{ color: color.textFaint, fontSize: 11, marginTop: 2 }} numberOfLines={1}>
-                    {relativeAge(a.lastActivity)}
-                  </Text>
-                ) : null}
-              </View>
-              {/* desktop .when: 11.5px faint, right-aligned before the caret */}
-              {compact ? null : (
-                <Text style={{ color: color.textFaint, fontSize: 11.5, flexShrink: 0 }} numberOfLines={1}>
-                  {relativeAge(a.lastActivity)}
-                </Text>
-              )}
-              <Chevron />
-            </Pressable>
-          </View>
-        ))}
-      </View>
     </DesktopCard>
+  );
+}
+
+function SummaryDots({ statuses }: { statuses: Status[] }) {
+  return (
+    <View style={{ flexDirection: "row", gap: 4, paddingTop: 4 }}>
+      {statuses.map((s) => (
+        <StatusDot key={s} status={s} size={7} />
+      ))}
+    </View>
   );
 }

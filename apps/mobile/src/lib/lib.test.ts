@@ -2,7 +2,7 @@
 // parts of the app that run without any React Native runtime.
 import { describe, it, expect } from "vitest";
 import type { Application, CompanyGroup } from "@pipeline/contracts";
-import { boardColumns, filterBoard, filterByStatus, statTiles } from "./board";
+import { HEADLINE_ORDER, boardColumns, filterBoard, filterByStatus, sortByStage, statTiles } from "./board";
 import { boardEvents, agenda, daysUntil, localToday, parseInterview, untilLabel, upcomingInterviews } from "./calendar";
 import { formatDate, relativeAge, senderName, monogram, hueFor, exportFilename } from "./format";
 import { versionAtLeast } from "./version";
@@ -207,5 +207,30 @@ describe("boardColumns", () => {
       const n = boardColumns(width);
       expect((width - 12 * (n - 1)) / n).toBeGreaterThanOrEqual(150 - 0.001);
     }
+  });
+});
+
+describe("sortByStage", () => {
+  const a = (status: string, lastActivity: string) => ({ status, lastActivity }) as never;
+
+  it("puts the stage that speaks for the company first", () => {
+    // an offer is the answer to "where do I stand here", however old it is
+    const out = sortByStage([a("rejected", "2026-08-01"), a("offer", "2026-01-01"), a("applied", "2026-07-01")]);
+    expect(out.map((x) => (x as { status: string }).status)).toEqual(["offer", "applied", "rejected"]);
+  });
+
+  it("breaks ties on most recent activity", () => {
+    const out = sortByStage([a("applied", "2026-01-01"), a("applied", "2026-06-01"), a("applied", "2026-03-01")]);
+    expect(out.map((x) => (x as { lastActivity: string }).lastActivity)).toEqual(["2026-06-01", "2026-03-01", "2026-01-01"]);
+  });
+
+  it("does not mutate its input", () => {
+    const list = [a("rejected", "2026-08-01"), a("offer", "2026-01-01")];
+    sortByStage(list);
+    expect((list[0] as { status: string }).status).toBe("rejected");
+  });
+
+  it("covers every status the contract has, so none sorts as unknown", () => {
+    expect([...HEADLINE_ORDER].sort()).toEqual(["applied", "cancelled", "interview", "offer", "rejected"]);
   });
 });

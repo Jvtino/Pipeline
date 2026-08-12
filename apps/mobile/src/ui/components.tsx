@@ -315,21 +315,32 @@ export function BoardSkeleton() {
         ))}
       </View>
       <Skeleton width="100%" height={46} radiusSize={11} />
-      {[0, 1].map((i) => (
-        <View key={i} style={{ borderWidth: 1, borderColor: color.border2, borderRadius: radius.md }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: 16, paddingVertical: 15 }}>
-            <Skeleton width={40} height={40} radiusSize={11} />
-            <View style={{ gap: 6, flex: 1 }}>
-              <Skeleton width="55%" height={15} />
-              <Skeleton width="30%" height={11} />
+      {/* company cards, two per row — the emblem above the name, as the real
+          compact card stacks them. A skeleton's whole job is to hold the shape
+          the board is about to take, so this has to be kept in step by hand. */}
+      {[0, 1, 2].map((row) => (
+        <View key={row} style={{ flexDirection: "row", gap: 12 }}>
+          {[0, 1].map((col) => (
+            <View
+              key={col}
+              style={{
+                flex: 1,
+                borderWidth: 1,
+                borderColor: color.border2,
+                borderRadius: radius.md,
+                paddingHorizontal: 13,
+                paddingTop: 13,
+                paddingBottom: 13,
+                gap: 9,
+              }}
+            >
+              <Skeleton width={36} height={36} radiusSize={11} />
+              <View style={{ gap: 6 }}>
+                <Skeleton width="72%" height={14} />
+                <Skeleton width="45%" height={11} />
+              </View>
             </View>
-          </View>
-          {/* the role well, with its own top rule */}
-          <View style={{ borderTopWidth: 1, borderTopColor: color.border, paddingHorizontal: 8, paddingTop: 5, paddingBottom: 9 }}>
-            <View style={{ height: 48, justifyContent: "center", paddingHorizontal: 9 }}>
-              <Skeleton width="70%" height={14} />
-            </View>
-          </View>
+          ))}
         </View>
       ))}
     </View>

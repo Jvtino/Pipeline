@@ -26,19 +26,16 @@ Top to bottom, exactly as it appears.
 
 ### Inside one square
 
+A card is the **company** and nothing else. The jobs live one tap in, in the
+company island.
+
 | Name | What it is | Where it lives |
 |---|---|---|
-| **a company card** | One square on the board — everything for one company | `CompanyCard` — `app/(app)/(tabs)/index.tsx` |
+| **a company card** | One square on the board. Tap it to open that company's positions | `CompanyCard` — `app/(app)/(tabs)/index.tsx` |
 | **the emblem** | The round company mark at the top-left of a card — the company's real logo when we can get one, its initials when we can't. Its coloured ring shows the company's best status | `Avatar` — `src/ui/components.tsx` |
 | **the company name** | The bold line under the emblem | `CompanyCard` |
 | **the position count** | "1 position" / "3 positions" under the name | `CompanyCard` |
 | **the summary dots** | The little coloured dots at the top-right of a card — one per status that company has | `StatusDot` |
-| **the role list** | The bordered strip at the bottom of a card holding the jobs | `CompanyCard` |
-| **a role row** | One job inside a card. Tapping it opens the island | `CompanyCard` |
-| **the status dot** | The coloured dot at the left of a role row | `StatusDot` |
-| **the role title** | The job name on a role row | `CompanyCard` |
-| **the age** | "3d ago" — how long since anything happened on that job | `relativeAge` — `src/lib/format.ts` |
-| **the arrow** | The small chevron at the right of a role row | `Chevron` |
 
 ### Floating over everything
 
@@ -51,14 +48,34 @@ Top to bottom, exactly as it appears.
 
 ---
 
-## The island
+## The company island
 
-What opens when a role row is tapped — a floating panel over a dimmed board.
+What opens when a company card is tapped — a floating panel over a dimmed board,
+listing that company's jobs.
 
 | Name | What it is | Where it lives |
 |---|---|---|
-| **the island** | The whole floating panel | `RoleIsland` — `src/ui/desktop.tsx` |
+| **the company island** | The whole floating panel | `CompanyIsland` — `app/(app)/(tabs)/index.tsx` |
+| **a position row** | One job. Its title, then the stage and the age beneath. Tapping it opens the position island | `PositionRow` — `src/ui/desktop.tsx` |
+| **the status dot** | The coloured dot at the left of a position row | `PositionRow` |
+| **the age** | "2mo" — how long since anything happened on that job | `relativeAge` — `src/lib/format.ts` |
+| **the arrow** | The small chevron at the right of a position row | `Chevron` |
+
+Positions are listed most-advanced-first (an offer above an interview above a
+rejection), not newest-first — the question a company card answers is "where do
+I stand here".
+
+---
+
+## The position island
+
+What opens when a position row is tapped.
+
+| Name | What it is | Where it lives |
+|---|---|---|
+| **the position island** | The whole floating panel | `RoleIsland` — `src/ui/desktop.tsx` |
 | **the dim** | The darkened board behind it. Tapping it closes the island | `RoleIsland` scrim |
+| **the back arrow** | The `‹` at the top-left — goes back up to the company island | `RoleIsland` `onBack` |
 | **the island header** | Company, job title, and the coloured status word at the top of the island | `RoleIsland` |
 | **the close X** | Top-right of the island | `RoleIsland` |
 | **the facts** | The "FROM YOUR EMAIL" block — interview time, join link, pay, location, recruiter. Only shows what the email actually contained | `FactRow` |
@@ -66,13 +83,13 @@ What opens when a role row is tapped — a floating panel over a dimmed board.
 | **the excerpt** | The "LATEST MESSAGE" block — the last email in its own words | `Excerpt` |
 | **the timeline** | The "TIMELINE" block — the recessed well listing what happened and when | `TimelineWell` + `TimelineRows` |
 | **the island footer** | "First seen … · last activity …" at the bottom | `RoleIsland` `footer` |
-| **the full details button** | "Open full details" — goes to the details screen | `RoleIsland` `onOpenDetail` |
+| **the full details button** | "Open full details" — goes to the details screen. A company island has none, because there is no company page | `RoleIsland` `onOpenDetail` |
 
 ---
 
 ## The details screen
 
-The full page for one job, reached from the island.
+The full page for one job, reached from the position island.
 
 | Name | What it is | Where it lives |
 |---|---|---|

@@ -65,7 +65,7 @@ async function touchDrag(page, from, to, { hold = 480, steps = 14 } = {}) {
 }
 
 const CARD = '[aria-label$="Hold and drag to move this card."]';
-const cardOrder = (page) => page.$$eval(CARD, (els) => els.map((e) => e.getAttribute("aria-label").split(".")[0]));
+const cardOrder = (page) => page.$$eval(CARD, (els) => els.map((e) => e.getAttribute("aria-label").split(",")[0]));
 
 const checks = [];
 const check = (name, ok) => {
@@ -134,28 +134,48 @@ try {
   check("the new arrangement is written down, not just drawn", Array.isArray(saved) && saved[0] === orderAfter[0]);
 
   // --- stat tiles filter the board -----------------------------------------
-  const before = await page.getByLabel(/at Acme Robotics/).count();
+  const ACME_CARD = /^Acme Robotics, \d+ position/;
+  const before = await page.getByLabel(ACME_CARD).count();
   await page.getByLabel(/^Offers, \d+$/).first().click();
   await page.waitForTimeout(700);
-  check("an offers filter changes the board", (await page.getByLabel(/at Acme Robotics/).count()) !== before);
+  check("an offers filter changes the board", (await page.getByLabel(ACME_CARD).count()) !== before);
   await page.getByLabel(/^Total, \d+$/).first().click();
   await page.waitForTimeout(700);
 
-  // --- a role's history opens as the desktop's island -----------------------
-  await page.getByLabel(/Product Designer at Acme Robotics/).first().click();
+  // --- a card is the COMPANY; its positions live one tap in -----------------
+  check(
+    "a card shows the company and its count, not a list of jobs",
+    (await page.getByLabel(/Product Designer, .*Open its history/).count()) === 0,
+  );
+  await page.getByLabel(ACME_CARD).first().click();
+  await page.waitForTimeout(1000);
+  await shot("02-company-island");
+  check("tapping a company opens an island", (await page.getByLabel("Dismiss").count()) > 0);
+  check("and it lists every position for that company", (await page.getByLabel(/Open its history\.$/).count()) >= 2);
+  check("the company island says when it was first seen", (await page.getByText(/First seen .* · last activity /).count()) > 0);
+  check("a company has no 'open full details' — there is no company page", (await page.getByText("Open full details").count()) === 0);
+
+  // --- a position opens its own history ------------------------------------
+  await page.getByLabel(/^Product Designer, /).first().click();
   await page.waitForTimeout(1000);
   await shot("02-island");
-  check("a role opens its history in an island", (await page.getByText("Open full details").count()) > 0);
+  check("a position opens its history in an island", (await page.getByText("Open full details").count()) > 0);
   check("the island names the record it is about", (await page.getByText("Product Designer", { exact: true }).count()) > 0);
   check("and says when it was first seen", (await page.getByText(/First seen .* · last activity /).count()) > 0);
   // the island earns its height: the facts, the message, then the history
   check("the island carries the extracted facts", (await page.getByLabel(/^Location: /).count()) > 0);
   check("and the latest message in its own words", (await page.getByText(/Good news — we'd love to invite you/).count()) > 0);
-  // tapping the scrim puts it away
-  await page.getByLabel(/^Close .* history$/).first().click({ position: { x: 10, y: 10 } });
+  // and there is a way back UP to the company, not only out
+  await page.getByLabel(/^Back to Acme Robotics$/).first().click();
   await page.waitForTimeout(700);
-  check("the scrim closes it", (await page.getByText("Open full details").count()) === 0);
-  await page.getByLabel(/Product Designer at Acme Robotics/).first().click();
+  check("a position island can go back to its company", (await page.getByLabel(/Open its history\.$/).count()) >= 2);
+  // tapping the scrim puts it away
+  await page.getByLabel("Dismiss").first().click({ position: { x: 10, y: 10 } });
+  await page.waitForTimeout(700);
+  check("the scrim closes it", (await page.getByLabel("Dismiss").count()) === 0);
+  await page.getByLabel(ACME_CARD).first().click();
+  await page.waitForTimeout(800);
+  await page.getByLabel(/^Product Designer, /).first().click();
   await page.waitForTimeout(900);
 
   // --- detail, reached from the island's own link ---------------------------
@@ -207,7 +227,9 @@ try {
   check("the new position reaches the board", (await page.getByText("Umbrella Labs").count()) > 0);
 
   // --- and can be REMOVED again (desktop's rm-manual; synced records can't) --
-  await page.getByLabel(/iOS Engineer at Umbrella Labs/).first().click();
+  await page.getByLabel(/^Umbrella Labs, \d+ position/).first().click();
+  await page.waitForTimeout(900);
+  await page.getByLabel(/^iOS Engineer, /).first().click();
   await page.waitForTimeout(900);
   await page.getByText("Open full details").first().click();
   await page.waitForTimeout(1200);

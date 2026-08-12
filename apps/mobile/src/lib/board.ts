@@ -53,6 +53,22 @@ export function statTiles(counts: Board["counts"]): StatTile[] {
   ];
 }
 
+/** The desktop's `HEADLINE_ORDER` — which of a company's stages speaks for it.
+ *  A company you have an offer from is an offer, however many rejections sit
+ *  beside it. */
+export const HEADLINE_ORDER: Status[] = ["offer", "interview", "applied", "cancelled", "rejected"];
+
+/** A company's positions in the order that answers "where do I stand here":
+ *  the most advanced stage first, most recent activity breaking ties. Sorting
+ *  by date alone would bury an offer under a fresh rejection. */
+export function sortByStage<T extends { status: Status; lastActivity: string }>(apps: readonly T[]): T[] {
+  const rank = (s: Status) => {
+    const i = HEADLINE_ORDER.indexOf(s);
+    return i < 0 ? HEADLINE_ORDER.length : i;
+  };
+  return [...apps].sort((a, b) => rank(a.status) - rank(b.status) || b.lastActivity.localeCompare(a.lastActivity));
+}
+
 /* ---------------------------------------------------------------------------
    BOARD GRID — the desktop's `.board` is
    `grid-template-columns: repeat(auto-fill, minmax(330px, 1fr))`: it fills as

@@ -218,6 +218,44 @@ export function Chevron({ open }: { open?: boolean }) {
   );
 }
 
+/** One position inside a company's island — the desktop's `.role` row, given
+ *  the island's full width instead of half a card's. The stage and the age
+ *  share a line under the title, because at this width the title deserves the
+ *  whole first line and a truncated job title is useless. */
+export function PositionRow({
+  role,
+  status,
+  statusLabel,
+  age,
+  onPress,
+}: {
+  role: string;
+  status: Status;
+  statusLabel: string;
+  age: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${role}, ${statusLabel}, last activity ${age}. Open its history.`}
+      style={({ pressed }) => [styles.positionRow, pressed && { backgroundColor: "rgba(255,255,255,0.035)" }]}
+    >
+      <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: statusColor[status] }} />
+      <View style={{ flex: 1 }}>
+        <Text style={styles.positionTitle} numberOfLines={2}>
+          {role}
+        </Text>
+        <Text style={styles.positionMeta} numberOfLines={1}>
+          {statusLabel} · {age}
+        </Text>
+      </View>
+      <Chevron />
+    </Pressable>
+  );
+}
+
 /** Desktop `.seclabel` — the uppercase section rule above pinned cards. */
 export function SectionLabel({ children }: { children: ReactNode }) {
   return <Text style={styles.secLabel}>{children}</Text>;
@@ -389,19 +427,25 @@ export function RoleIsland({
   statusLabel,
   footer,
   onClose,
+  onBack,
   onOpenDetail,
   children,
 }: {
   visible: boolean;
   company: string;
   domain?: string | null;
+  /** The line under the company — one role's title, or "3 positions". */
   role: string;
-  status: Status;
-  statusLabel: string;
+  /** Omitted for a company, which has no single stage of its own. */
+  status?: Status;
+  statusLabel?: string;
   /** The desktop's `.detail-actions` line — first seen, last activity. */
   footer?: string;
   onClose: () => void;
-  onOpenDetail: () => void;
+  /** Present when this island was opened from another one — the way back up. */
+  onBack?: () => void;
+  /** Omitted when there is nothing deeper to open (a company has no page). */
+  onOpenDetail?: () => void;
   children: ReactNode;
 }) {
   const reduce = useReduceMotion();
@@ -435,7 +479,7 @@ export function RoleIsland({
         style={[styles.islandScrim, { paddingTop: insets.top + 56, paddingBottom: insets.bottom + 14 }]}
         onPress={onClose}
         accessibilityRole="button"
-        accessibilityLabel={`Close ${role} history`}
+        accessibilityLabel="Dismiss"
       >
         <Animated.View
           style={[
@@ -454,6 +498,17 @@ export function RoleIsland({
           <Pressable onPress={() => {}} style={{ flexShrink: 1 }}>
             {/* desktop `.detail-hero` */}
             <View style={styles.islandHero}>
+              {onBack ? (
+                <Pressable
+                  onPress={onBack}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Back to ${company}`}
+                  hitSlop={10}
+                  style={({ pressed }) => [styles.iconBtn, pressed && { borderColor: color.blue }]}
+                >
+                  <Text style={styles.iconBtnGlyph}>‹</Text>
+                </Pressable>
+              ) : null}
               <Avatar company={company} domain={domain} size={44} ring={status} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.islandCompany} numberOfLines={1}>
@@ -474,26 +529,30 @@ export function RoleIsland({
                 <Text style={styles.iconBtnGlyph}>✕</Text>
               </Pressable>
             </View>
-            <View style={styles.islandMeta}>
-              <StatusBadge status={status} label={statusLabel} />
-              {footer ? (
-                <Text style={styles.islandFooter} numberOfLines={2}>
-                  {footer}
-                </Text>
-              ) : null}
-            </View>
+            {status || footer ? (
+              <View style={styles.islandMeta}>
+                {status && statusLabel ? <StatusBadge status={status} label={statusLabel} /> : null}
+                {footer ? (
+                  <Text style={styles.islandFooter} numberOfLines={2}>
+                    {footer}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
             {/* desktop `.app-island-body` — scrolls if the history is long */}
             <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={styles.islandBody}>
               {children}
-              <Pressable
-                onPress={onOpenDetail}
-                accessibilityRole="button"
-                accessibilityLabel="Open full details"
-                hitSlop={8}
-                style={styles.tlOpenHit}
-              >
-                <Text style={styles.tlOpen}>Open full details ›</Text>
-              </Pressable>
+              {onOpenDetail ? (
+                <Pressable
+                  onPress={onOpenDetail}
+                  accessibilityRole="button"
+                  accessibilityLabel="Open full details"
+                  hitSlop={8}
+                  style={styles.tlOpenHit}
+                >
+                  <Text style={styles.tlOpen}>Open full details ›</Text>
+                </Pressable>
+              ) : null}
             </ScrollView>
           </Pressable>
         </Animated.View>
@@ -800,6 +859,18 @@ const styles = StyleSheet.create({
   cardPinned: { borderColor: "rgba(47,129,247,0.42)" },
 
   chev: { color: color.textFaint, fontSize: 18, lineHeight: 20 },
+  positionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 11,
+    // the desktop's 48px role rhythm as a floor, never a cap
+    minHeight: 52,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 11,
+  },
+  positionTitle: { color: color.text, fontSize: 14.5, fontWeight: "600" },
+  positionMeta: { color: color.textFaint, fontSize: 11.5, marginTop: 2 },
 
   secLabel: {
     color: color.textDim,

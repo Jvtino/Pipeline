@@ -383,6 +383,7 @@ export function FactRow({
 export function RoleIsland({
   visible,
   company,
+  domain,
   role,
   status,
   statusLabel,
@@ -393,6 +394,7 @@ export function RoleIsland({
 }: {
   visible: boolean;
   company: string;
+  domain?: string | null;
   role: string;
   status: Status;
   statusLabel: string;
@@ -452,7 +454,7 @@ export function RoleIsland({
           <Pressable onPress={() => {}} style={{ flexShrink: 1 }}>
             {/* desktop `.detail-hero` */}
             <View style={styles.islandHero}>
-              <Avatar company={company} size={44} ring={status} />
+              <Avatar company={company} domain={domain} size={44} ring={status} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.islandCompany} numberOfLines={1}>
                   {company}

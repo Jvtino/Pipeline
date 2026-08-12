@@ -9,6 +9,8 @@ export interface CalendarEvent {
   time?: string; // HH:MM when the source carried one
   threadId: string;
   company: string;
+  /** carried so the agenda row can show the company's emblem */
+  companyDomain: string;
   role: string;
   kind: "interview" | "status";
   status: Status;
@@ -55,12 +57,12 @@ export function boardEvents(apps: Application[]): CalendarEvent[] {
     if (interview) {
       const date = dayOf(interview);
       if (date) {
-        out.push({ date, time: timeOf(interview), threadId: a.threadId, company: a.company, role: a.role, kind: "interview", status: a.status });
+        out.push({ date, time: timeOf(interview), threadId: a.threadId, company: a.company, companyDomain: a.companyDomain, role: a.role, kind: "interview", status: a.status });
       }
     }
     const activity = dayOf(a.lastActivity);
     if (activity) {
-      out.push({ date: activity, threadId: a.threadId, company: a.company, role: a.role, kind: "status", status: a.status });
+      out.push({ date: activity, threadId: a.threadId, company: a.company, companyDomain: a.companyDomain, role: a.role, kind: "status", status: a.status });
     }
   }
   return out;

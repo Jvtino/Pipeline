@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { buildServer } from "./server";
+import { DEMO_THREADS } from "./demo-data";
 
 async function login(app: FastifyInstance, email = "demo@pipeline.local"): Promise<string> {
   const res = await app.inject({ method: "POST", url: "/auth/dev/login", payload: { email } });
@@ -53,7 +54,7 @@ describe("local mode persists across restarts", () => {
       cookie = await login(a);
       const res = await a.inject({ method: "GET", url: "/api/applications", headers: { cookie } });
       expect(res.statusCode).toBe(200);
-      expect(res.json().counts.total).toBe(9);
+      expect(res.json().counts.total).toBe(DEMO_THREADS.length);
     } finally {
       await a.close();
     }
@@ -64,7 +65,7 @@ describe("local mode persists across restarts", () => {
     try {
       const res = await b.inject({ method: "GET", url: "/api/applications", headers: { cookie } });
       expect(res.statusCode).toBe(200);
-      expect(res.json().counts.total).toBe(9);
+      expect(res.json().counts.total).toBe(DEMO_THREADS.length);
     } finally {
       await b.close();
     }

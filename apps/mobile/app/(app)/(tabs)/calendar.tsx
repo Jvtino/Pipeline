@@ -91,7 +91,7 @@ function EventRow({ event, today, onOpen }: { event: CalendarEvent; today: strin
               pressed && { backgroundColor: "rgba(255,255,255,0.035)" },
             ]}
           >
-            <Avatar company={event.company} size={36} ring={event.kind === "interview" ? "interview" : undefined} />
+            <Avatar company={event.company} domain={event.companyDomain} size={36} ring={event.kind === "interview" ? "interview" : undefined} />
             <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
               <Text style={{ color: color.text, fontSize: 14, fontWeight: "600" }} numberOfLines={1}>
                 {event.company} — {event.role}

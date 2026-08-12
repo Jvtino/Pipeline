@@ -2,10 +2,9 @@
 // parts of the app that run without any React Native runtime.
 import { describe, it, expect } from "vitest";
 import type { Application, CompanyGroup } from "@pipeline/contracts";
-import { boardColumns, boardRowKey, boardRows, filterBoard, filterByStatus, statTiles } from "./board";
+import { boardColumns, filterBoard, filterByStatus, statTiles } from "./board";
 import { boardEvents, agenda, daysUntil, localToday, parseInterview, untilLabel, upcomingInterviews } from "./calendar";
 import { formatDate, relativeAge, senderName, monogram, hueFor, exportFilename } from "./format";
-import { sortPinnedFirst } from "./pins";
 import { versionAtLeast } from "./version";
 
 const app = (role: string, status: Application["status"] = "applied"): Application => ({
@@ -88,12 +87,6 @@ describe("format", () => {
     expect(relativeAge("2026-05-01", now)).toBe("3mo");
     expect(relativeAge("2026-09-01", now)).toBe("Sep 1, 2026");
     expect(relativeAge("garbage", now)).toBe("garbage");
-  });
-
-  it("sortPinnedFirst floats pinned groups, keeps order within halves", () => {
-    const gs = [{ company: "A" }, { company: "B" }, { company: "C" }];
-    expect(sortPinnedFirst(gs, new Set(["C"])).map((g) => g.company)).toEqual(["C", "A", "B"]);
-    expect(sortPinnedFirst(gs, new Set()).map((g) => g.company)).toEqual(["A", "B", "C"]);
   });
 
   it("extracts sender display names", () => {
@@ -214,44 +207,5 @@ describe("boardColumns", () => {
       const n = boardColumns(width);
       expect((width - 12 * (n - 1)) / n).toBeGreaterThanOrEqual(150 - 0.001);
     }
-  });
-});
-
-describe("boardRows", () => {
-  const g = (company: string) => ({ company, domain: `${company}.com`, applications: [] }) as never;
-  const none = () => false;
-
-  it("chunks into rows of the column count", () => {
-    const rows = boardRows([g("a"), g("b"), g("c")], 2, none);
-    expect(rows.map((r) => (r.kind === "cards" ? r.cards.length : r.label))).toEqual([2, 1]);
-  });
-
-  it("never lets a pinned card share a row with an unpinned one", () => {
-    // one pinned, two not, two columns: the pinned row must stop at one
-    const rows = boardRows([g("p"), g("a"), g("b")], 2, (x) => x.company === "p");
-    expect(rows[0]).toEqual({ kind: "label", label: "⤒ Pinned" });
-    expect(rows[1]).toEqual({ kind: "cards", cards: [g("p")] });
-    expect(rows[2]).toEqual({ kind: "label", label: "All companies" });
-    expect(rows[3]!.kind === "cards" && rows[3]!.cards.length).toBe(2);
-  });
-
-  it("shows no section rules when nothing is pinned", () => {
-    expect(boardRows([g("a"), g("b")], 2, none).every((r) => r.kind === "cards")).toBe(true);
-  });
-
-  it("omits the trailing rule when everything is pinned", () => {
-    const rows = boardRows([g("a")], 2, () => true);
-    expect(rows.map((r) => r.kind)).toEqual(["label", "cards"]);
-  });
-
-  it("survives a nonsense column count rather than looping forever", () => {
-    expect(boardRows([g("a"), g("b")], 0, none)).toHaveLength(2);
-    expect(boardRows([g("a"), g("b")], 1.7, none)).toHaveLength(2);
-  });
-
-  it("keys rows uniquely, including repeated labels", () => {
-    const rows = boardRows([g("p"), g("a"), g("b")], 1, (x) => x.company === "p");
-    const keys = rows.map(boardRowKey);
-    expect(new Set(keys).size).toBe(keys.length);
   });
 });

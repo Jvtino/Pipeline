@@ -45,6 +45,28 @@ function findChromium() {
   return found;
 }
 
+/** A finger: press, hold past the pick-up delay, drag in steps, lift. */
+async function touchDrag(page, from, to, { hold = 480, steps = 14 } = {}) {
+  const cdp = await page.context().newCDPSession(page);
+  const at = (x, y) => [{ x: Math.round(x), y: Math.round(y), radiusX: 12, radiusY: 12, force: 1 }];
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(from.x, from.y) });
+  await page.waitForTimeout(hold);
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: at(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t),
+    });
+    await page.waitForTimeout(28);
+  }
+  await page.waitForTimeout(120);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await cdp.detach();
+}
+
+const CARD = '[aria-label$="Hold and drag to move this card."]';
+const cardOrder = (page) => page.$$eval(CARD, (els) => els.map((e) => e.getAttribute("aria-label").split(".")[0]));
+
 const checks = [];
 const check = (name, ok) => {
   checks.push({ name, ok });
@@ -57,7 +79,7 @@ await new Promise((r) => server.listen(0, r));
 const url = `http://127.0.0.1:${server.address().port}/`;
 
 const browser = await chromium.launch({ executablePath: findChromium(), args: ["--no-sandbox"] });
-const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e)));
 const shot = async (name) => {
@@ -87,6 +109,29 @@ try {
   for (const label of ["Total", "Active", "Interview", "Offers", "Rejected", "Cancelled"]) {
     check(`stat tile: ${label}`, (await page.getByLabel(new RegExp(`^${label}, \\d+$`)).count()) > 0);
   }
+
+  // --- the company emblem ---------------------------------------------------
+  // the light tile behind a logo exists only for an emblem, so counting it
+  // counts the cards that actually drew one
+  const emblems = await page.evaluate(
+    () => [...document.querySelectorAll("*")].filter((e) => getComputedStyle(e).backgroundColor === "rgba(255, 255, 255, 0.94)").length,
+  );
+  check("company cards carry an emblem, not just a letter", emblems >= 4);
+
+  // --- the board rearranges under a finger ----------------------------------
+  const orderBefore = await cardOrder(page);
+  check("the board is a hundred positions across many companies", orderBefore.length >= 30);
+  const third = await page.locator(CARD).nth(2).boundingBox();
+  const first = await page.locator(CARD).nth(0).boundingBox();
+  await touchDrag(page, { x: third.x + third.width / 2, y: third.y + 24 }, { x: first.x + first.width / 2, y: first.y + 12 });
+  await page.waitForTimeout(700);
+  const orderAfter = await cardOrder(page);
+  await shot("01b-rearranged");
+  check("holding a card and dragging moves it", orderAfter[0] === orderBefore[2]);
+  check("and every other card is still on the board", new Set(orderAfter).size === new Set(orderBefore).size);
+  // the arrangement is the user's, so it has to outlive the screen
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("pipeline.board.order.v1") ?? "null"));
+  check("the new arrangement is written down, not just drawn", Array.isArray(saved) && saved[0] === orderAfter[0]);
 
   // --- stat tiles filter the board -----------------------------------------
   const before = await page.getByLabel(/at Acme Robotics/).count();

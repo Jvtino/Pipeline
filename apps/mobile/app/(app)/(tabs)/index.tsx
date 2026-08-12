@@ -1,20 +1,22 @@
 // The board: the desktop's brand header and six stat tiles over server-grouped
 // company cards. The tiles filter; search filters; a role row expands its
-// history in an island; long-press pins a company to the top (device-local).
+// history in an island; holding a card picks it up so the board can be
+// arranged by hand (that arrangement is device-local and replaced pinning).
 // Offline shows the persisted cache + a banner.
 import { useMemo, useState } from "react";
-import { FlatList, Pressable, RefreshControl, Text, View } from "react-native";
+import { Pressable, RefreshControl, Text, View } from "react-native";
 import { Linking } from "react-native";
 import { useRouter } from "expo-router";
 import type { Application, CompanyGroup, Status } from "@pipeline/contracts";
 import { useBoard, useEvents } from "../../../src/api/queries";
 import { AuthError } from "../../../src/api/client";
-import { CARD_GAP, boardColumns, boardRowKey, boardRows, cardKey, filterBoard, filterByStatus } from "../../../src/lib/board";
+import { CARD_GAP, boardColumns, filterBoard, filterByStatus } from "../../../src/lib/board";
+import { applyOrder, orderKey } from "../../../src/lib/dragboard";
+import { useBoardOrder } from "../../../src/lib/boardorder";
 import { parseInterview } from "../../../src/lib/calendar";
 import { formatDate, relativeAge } from "../../../src/lib/format";
-import { usePins, sortPinnedFirst } from "../../../src/lib/pins";
-import { hapticSelect } from "../../../src/ui/feedback";
 import { Avatar, BoardSkeleton, Button, EmptyState, ErrorState, FadeIn, Screen, StatusDot } from "../../../src/ui/components";
+import { DragBoard, PICKUP_MS } from "../../../src/ui/dragboard";
 import {
   BrandHeader,
   Chevron,
@@ -35,27 +37,29 @@ const openUrl = (url: string) => void Linking.openURL(url).catch(() => {});
 export default function BoardScreen() {
   const board = useBoard();
   const router = useRouter();
-  const { pinned, isLoaded: pinsLoaded, toggle } = usePins();
+  const { order, isLoaded: orderLoaded, save } = useBoardOrder();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<Status | null>(null);
   // Which role's history is open. It lives at the list level, not inside a
-  // card: FlatList unmounts cells that scroll out of its window, so per-card
-  // state silently resets — and the island has to outlive its card anyway.
+  // card: the island has to outlive the card that opened it.
   const [open, setOpen] = useState<{ company: string; app: Application } | null>(null);
   // The list's own inner width, so the grid can do the desktop's auto-fill
   // arithmetic instead of assuming a phone. 0 until first layout.
   const [listWidth, setListWidth] = useState(0);
 
   const groups = useMemo(
-    () => (board.data ? sortPinnedFirst(filterByStatus(filterBoard(board.data.groups, query), status), pinned) : []),
-    [board.data, query, status, pinned],
+    () => (board.data ? applyOrder(filterByStatus(filterBoard(board.data.groups, query), status), orderKey, order) : []),
+    [board.data, query, status, order],
   );
   const columns = boardColumns(listWidth);
-  const rows = useMemo(() => boardRows(groups, columns, (g) => pinned.has(g.company)), [groups, columns, pinned]);
+  // Rearranging a filtered board would be a lie: the cards being hidden still
+  // have positions, and dropping one "third from the top" of four visible
+  // cards says nothing about where it sits among forty.
+  const arranging = !query && !status;
 
-  // Hold for pins too (they hydrate in milliseconds) — otherwise pinned cards
-  // visibly leap to the top of an already-painted list on cold start.
-  if ((board.isPending && !board.data) || !pinsLoaded) {
+  // Hold for the saved arrangement too (it hydrates in milliseconds) —
+  // otherwise arranged cards visibly leap into place on an already-painted list.
+  if ((board.isPending && !board.data) || !orderLoaded) {
     return (
       // this tab draws its own header, so every branch owes the status-bar
       // inset — without it the skeleton starts under the notch and jumps
@@ -89,17 +93,22 @@ export default function BoardScreen() {
         <StatGrid counts={counts} active={status} onPick={setStatus} />
         <SearchField value={query} onChangeText={setQuery} placeholder="Search company or role" />
       </FadeIn>
-      <FlatList
-        data={rows}
-        keyExtractor={boardRowKey}
-        // measured here, not guessed: the column count is the desktop's own
-        // auto-fill arithmetic against the list's real width
-        onLayout={(e) => setListWidth(e.nativeEvent.layout.width - space.lg * 2)}
-        contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 104, flexGrow: 1 }}
+      <DragBoard
+        items={groups}
+        keyOf={orderKey}
+        columns={columns}
+        width={listWidth}
+        gap={CARD_GAP}
+        enabled={arranging}
+        padding={space.lg}
+        // clearance for the add button, which floats over the last row
+        paddingBottom={72}
+        onMeasureWidth={setListWidth}
+        onReorder={save}
         refreshControl={
           <RefreshControl refreshing={board.isRefetching} onRefresh={() => void board.refetch()} tintColor={color.blue} />
         }
-        ListEmptyComponent={
+        empty={
           query || status ? (
             <EmptyState title="No matches" hint="Try a different search or clear the filter." />
           ) : (
@@ -113,37 +122,16 @@ export default function BoardScreen() {
             </View>
           )
         }
-        renderItem={({ item }) =>
-          item.kind === "label" ? (
-            // the desktop's section rules — full width, never inside a column
-            <SectionLabel>{item.label}</SectionLabel>
-          ) : (
-            // desktop `.board`: `align-items: start`, so a card that grows
-            // (an opened timeline) doesn't stretch its neighbour to match
-            <View style={{ flexDirection: "row", gap: CARD_GAP, alignItems: "flex-start" }}>
-              {item.cards.map((g) => (
-                <View key={cardKey(g)} style={{ flex: 1, minWidth: 0 }}>
-                  <CompanyCard
-                    group={g}
-                    compact={columns > 1}
-                    isPinned={pinned.has(g.company)}
-                    openThread={open?.app.threadId ?? null}
-                    onOpenRole={(a) => setOpen({ company: g.company, app: a })}
-                    onTogglePin={(company) => {
-                      hapticSelect();
-                      toggle(company);
-                    }}
-                  />
-                </View>
-              ))}
-              {/* a short last row keeps its cards at column width rather than
-                  letting one stretch across the board */}
-              {Array.from({ length: columns - item.cards.length }, (_, i) => (
-                <View key={`pad${i}`} style={{ flex: 1 }} />
-              ))}
-            </View>
-          )
-        }
+        renderItem={(g, { dragging }) => (
+          <CompanyCard
+            group={g}
+            compact={columns > 1}
+            dragging={dragging}
+            arranging={arranging}
+            openThread={open?.app.threadId ?? null}
+            onOpenRole={(a) => setOpen({ company: g.company, app: a })}
+          />
+        )}
       />
       <Pressable
         onPress={() => router.push("/(app)/add-position")}
@@ -221,6 +209,7 @@ function RoleHistoryIsland({
     <RoleIsland
       visible
       company={company}
+      domain={app.companyDomain}
       role={app.role}
       status={app.status}
       statusLabel={statusLabel[app.status]}
@@ -265,37 +254,38 @@ function RoleHistoryIsland({
 
 function CompanyCard({
   group,
-  isPinned,
   compact,
+  dragging,
+  arranging,
   openThread,
   onOpenRole,
-  onTogglePin,
 }: {
   group: CompanyGroup;
-  isPinned: boolean;
   /** In a multi-column grid a card is roughly half a phone wide. The desktop's
    *  side-by-side header doesn't survive that, so the mark moves above the name
    *  and the role rows stack their age under the title. Same parts, restacked. */
   compact?: boolean;
+  /** True while this card is the one in the air. */
+  dragging?: boolean;
+  /** Whether holding a card picks it up right now (off while filtering). */
+  arranging?: boolean;
   /** The role whose island is open — its row stays lit while it is. */
   openThread: string | null;
   onOpenRole: (a: CompanyGroup["applications"][number]) => void;
-  onTogglePin: (company: string) => void;
 }) {
   // one dot per distinct status, board order — the company's story at a glance
   const distinct = [...new Set(group.applications.map((a) => a.status))];
-  // A fallback group's "company" is a shared ATS name — pinning is keyed by
-  // company, so it would pin every record relayed through that platform.
-  const pinnable = !group.applications[0]?.platformFallback;
   // desktop's HEADLINE_ORDER: the most exciting status wears the avatar ring
   const headline = (["offer", "interview", "applied", "cancelled", "rejected"] as Status[]).find((s) => distinct.includes(s));
+  // A hold is the start of a drag, so it must not also read as a tap when the
+  // finger lifts without moving — RN suppresses onPress once onLongPress fires.
+  const holdProps = arranging ? { onLongPress: () => {}, delayLongPress: PICKUP_MS - 20 } : null;
   return (
-    <DesktopCard pinned={isPinned}>
+    <DesktopCard pinned={dragging}>
       <Pressable
-        onLongPress={pinnable ? () => onTogglePin(group.company) : undefined}
-        delayLongPress={350}
         accessibilityRole="button"
-        accessibilityLabel={pinnable ? `${group.company}. Long press to ${isPinned ? "unpin" : "pin"}.` : group.company}
+        accessibilityLabel={arranging ? `${group.company}. Hold and drag to move this card.` : group.company}
+        {...holdProps}
         // desktop .chead: 15px/16px padding, 12px gap
         style={
           compact
@@ -305,7 +295,7 @@ function CompanyCard({
       >
         {/* narrow: mark and status dots share the top line, name goes beneath */}
         <View style={compact ? { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" } : undefined}>
-          <Avatar company={group.company} size={compact ? 36 : 40} ring={headline} />
+          <Avatar company={group.company} domain={group.domain} size={compact ? 36 : 40} ring={headline} />
           {compact ? (
             <View style={{ flexDirection: "row", gap: 4, paddingTop: 4 }}>
               {distinct.map((s) => (
@@ -320,7 +310,6 @@ function CompanyCard({
             style={{ color: color.text, fontSize: compact ? 14.5 : 15.5, fontWeight: "700", letterSpacing: -0.2 }}
             numberOfLines={2}
           >
-            {isPinned ? "⤒ " : ""}
             {group.company}
           </Text>
           <Text style={{ color: color.textDim, fontSize: 12, marginTop: 2 }} numberOfLines={1}>
@@ -351,6 +340,7 @@ function CompanyCard({
               onPress={() => onOpenRole(a)}
               accessibilityRole="button"
               accessibilityLabel={`${a.role} at ${group.company}, ${statusLabel[a.status]}. Open its history.`}
+              {...holdProps}
               // desktop .role: 48px tall, 11px gap, 11px radius, tinted on press
               style={({ pressed }) => [
                 {

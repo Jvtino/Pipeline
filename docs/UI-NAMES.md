@@ -22,16 +22,15 @@ Top to bottom, exactly as it appears.
 | **the tiles** | The six boxes: Total, Applied, Interview, Offer, Rejected, Cancelled. Tapping one filters the board; tapping it again clears the filter | `StatGrid` — `src/ui/desktop.tsx` |
 | **a tile** | One of those six | `StatGrid` |
 | **the search box** | "Search company or role" | `SearchField` — `src/ui/desktop.tsx` |
-| **the board** | The grid of company squares below the search box | `app/(app)/(tabs)/index.tsx` |
-| **a section label** | The thin all-caps rule across the board — "PINNED", "ALL" | `SectionLabel` |
+| **the board** | The grid of company squares below the search box. Hold any square to pick it up and drag it somewhere else | `DragBoard` — `src/ui/dragboard.tsx` |
 
 ### Inside one square
 
 | Name | What it is | Where it lives |
 |---|---|---|
 | **a company card** | One square on the board — everything for one company | `CompanyCard` — `app/(app)/(tabs)/index.tsx` |
-| **the badge** | The round company mark at the top-left of a card. Its coloured ring shows the company's best status | `Avatar` — `src/ui/components.tsx` |
-| **the company name** | The bold line under the badge | `CompanyCard` |
+| **the emblem** | The round company mark at the top-left of a card — the company's real logo when we can get one, its initials when we can't. Its coloured ring shows the company's best status | `Avatar` — `src/ui/components.tsx` |
+| **the company name** | The bold line under the emblem | `CompanyCard` |
 | **the position count** | "1 position" / "3 positions" under the name | `CompanyCard` |
 | **the summary dots** | The little coloured dots at the top-right of a card — one per status that company has | `StatusDot` |
 | **the role list** | The bordered strip at the bottom of a card holding the jobs | `CompanyCard` |
@@ -118,8 +117,12 @@ The **facts** and the **timeline** appear here too and keep the same names.
 
 ## Also worth naming
 
-**Pinning** — holding a company card down sticks it to the top of the board
-under the PINNED label. It's stored on the phone only, not on the server.
+**Arranging** — holding a company card picks it up; drag it and the other
+squares move out of the way, and where you drop it is where it stays. The
+arrangement lives on the phone only, not on the server, and it replaced pinning
+(dragging a card to the top *is* pinning it). Holding is switched off while a
+search or a tile filter is narrowing the board, because the cards you can't see
+still have positions.
 
 **Compact cards** — when the board fits two or more squares per row, the cards
 restack: the mark moves above the name, the dots go top-right, the age drops

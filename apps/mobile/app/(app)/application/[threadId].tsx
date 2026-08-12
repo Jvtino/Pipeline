@@ -52,7 +52,7 @@ export default function ApplicationDetail() {
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xxl }}>
         <InterviewSoonBanner app={app} />
         <Panel style={{ flexDirection: "row", alignItems: "center", gap: space.lg }}>
-          <Avatar company={app.company} size={52} ring={app.status} />
+          <Avatar company={app.company} domain={app.companyDomain} size={52} ring={app.status} />
           <View style={{ flex: 1, gap: space.xs }}>
             <Text style={[text.title]} numberOfLines={2}>
               {app.role}

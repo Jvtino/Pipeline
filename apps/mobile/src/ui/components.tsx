@@ -7,6 +7,7 @@ import {
   AccessibilityInfo,
   Animated,
   Easing,
+  Image,
   Pressable,
   StyleSheet,
   Text,
@@ -20,6 +21,10 @@ import type { Status } from "@pipeline/contracts";
 import { LogoMark } from "./logo";
 import { color, panel, radius, space, statusColor, text } from "./theme";
 import { hueFor, monogram } from "../lib/format";
+import Svg, { Circle as SvgCircle, Path as SvgPath, Rect as SvgRect } from "react-native-svg";
+import { EMBLEM_VIEWBOX, demoEmblem, emblemUri, markLogoMissing, normalizeDomain } from "../lib/emblem";
+import { DEMO } from "../auth/mode";
+import { API_URL } from "../api/client";
 
 /** The app's ground: near-black with the desktop's blue radial glow bleeding
  *  down from the top. `safeTop` is for screens that own their whole surface
@@ -47,11 +52,35 @@ export function StatusDot({ status, size = 8 }: { status: Status; size?: number 
   return <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: statusColor[status] }} />;
 }
 
-/** Lettered company avatar with a deterministic hue (desktop's hueFor). With a
- *  `ring` status it also wears the desktop's headline-status halo — the 2px
+/** The company's emblem: its real logo when we can get one, and the lettered
+ *  tile (deterministic hue, desktop's hueFor) when we can't — which is most of
+ *  the time for small employers, so the monogram is a first-class result and
+ *  not an error state.
+ *
+ *  The logo is drawn OVER the monogram and only revealed once it has actually
+ *  decoded, so a slow or missing emblem never blinks an empty square. Real
+ *  logos arrive dark-on-transparent far more often than not, hence the light
+ *  tile behind them; the monogram keeps the dark tile it always had.
+ *
+ *  With a `ring` status it wears the desktop's headline-status halo — the 2px
  *  ring inset -3px from the tile (index.html `.avatar .ring`). */
-export function Avatar({ company, size = 40, ring }: { company: string; size?: number; ring?: Status }) {
+export function Avatar({
+  company,
+  domain,
+  size = 40,
+  ring,
+}: {
+  company: string;
+  domain?: string | null;
+  size?: number;
+  ring?: Status;
+}) {
   const h = hueFor(company);
+  const uri = DEMO ? null : emblemUri(domain, API_URL);
+  // the demo has no server to fetch from, so it draws its own stand-in mark
+  const stand = DEMO ? demoEmblem(normalizeDomain(domain) ?? company) : null;
+  const [shown, setShown] = useState(false);
+  const [dead, setDead] = useState(false);
   return (
     <View style={{ width: size, height: size }}>
       {ring ? (
@@ -82,6 +111,60 @@ export function Avatar({ company, size = 40, ring }: { company: string; size?: n
       >
         <Text style={{ color: color.text, fontWeight: "800", fontSize: size * 0.4 }}>{monogram(company)}</Text>
       </View>
+      {stand ? (
+        <View
+          style={{
+            position: "absolute",
+            width: size,
+            height: size,
+            borderRadius: radius.sm,
+            overflow: "hidden",
+            padding: Math.round(size * 0.12),
+            backgroundColor: "rgba(255,255,255,0.94)",
+          }}
+        >
+          <Svg width="100%" height="100%" viewBox={`0 0 ${EMBLEM_VIEWBOX} ${EMBLEM_VIEWBOX}`}>
+            {stand.parts.map((p, i) =>
+              p.kind === "circle" ? (
+                <SvgCircle key={i} cx={p.cx} cy={p.cy} r={p.r} fill={stand.colors[p.tone]} />
+              ) : p.kind === "rect" ? (
+                <SvgRect key={i} x={p.x} y={p.y} width={p.w} height={p.h} rx={p.rx} fill={stand.colors[p.tone]} />
+              ) : (
+                <SvgPath key={i} d={p.d} fill={stand.colors[p.tone]} />
+              ),
+            )}
+          </Svg>
+        </View>
+      ) : uri && !dead ? (
+        <View
+          style={{
+            position: "absolute",
+            width: size,
+            height: size,
+            borderRadius: radius.sm,
+            overflow: "hidden",
+            padding: Math.round(size * 0.12),
+            backgroundColor: "rgba(255,255,255,0.94)",
+            // held invisible until the bytes decode, so the monogram underneath
+            // is what's on screen in the meantime
+            opacity: shown ? 1 : 0,
+          }}
+        >
+          <Image
+            source={{ uri }}
+            style={{ width: "100%", height: "100%" }}
+            resizeMode="contain"
+            accessible={false}
+            onLoad={() => setShown(true)}
+            onError={() => {
+              // remembered app-wide: every other card for this company stops
+              // asking too
+              markLogoMissing(domain);
+              setDead(true);
+            }}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }

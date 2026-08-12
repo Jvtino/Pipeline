@@ -2,10 +2,9 @@
 // parts of the app that run without any React Native runtime.
 import { describe, it, expect } from "vitest";
 import type { Application, CompanyGroup } from "@pipeline/contracts";
-import { filterBoard, filterByStatus, countChips } from "./board";
+import { HEADLINE_ORDER, boardColumns, filterBoard, filterByStatus, sortByStage, statTiles } from "./board";
 import { boardEvents, agenda, daysUntil, localToday, parseInterview, untilLabel, upcomingInterviews } from "./calendar";
 import { formatDate, relativeAge, senderName, monogram, hueFor, exportFilename } from "./format";
-import { sortPinnedFirst } from "./pins";
 import { versionAtLeast } from "./version";
 
 const app = (role: string, status: Application["status"] = "applied"): Application => ({
@@ -54,22 +53,23 @@ describe("filterByStatus", () => {
   });
 });
 
-describe("countChips", () => {
-  it("keeps the active filter's chip visible even at zero count", () => {
-    // filter by Offer, then the last offer moves away: the chip must survive
-    // (it is the only control that shows — and clears — the active filter)
-    const chips = countChips({ applied: 3, interview: 1, offer: 0, rejected: 2, cancelled: 0, total: 6 }, "offer");
-    expect(chips.map((c) => c.status)).toEqual(["applied", "interview", "offer", "rejected"]);
-    expect(chips.find((c) => c.status === "offer")).toEqual({ status: "offer", count: 0 });
+describe("statTiles", () => {
+  it("uses the desktop's order and labels", () => {
+    const tiles = statTiles({ applied: 3, interview: 1, offer: 0, rejected: 2, cancelled: 0, total: 6 });
+    expect(tiles.map((t) => t.label)).toEqual(["Total", "Active", "Interview", "Offers", "Rejected", "Cancelled"]);
+    expect(tiles.map((t) => t.key)).toEqual(["all", "applied", "interview", "offer", "rejected", "cancelled"]);
   });
 
-  it("orders like the board and drops zeros", () => {
-    const chips = countChips({ applied: 3, interview: 1, offer: 0, rejected: 2, cancelled: 0, total: 6 });
-    expect(chips).toEqual([
-      { status: "applied", count: 3 },
-      { status: "interview", count: 1 },
-      { status: "rejected", count: 2 },
-    ]);
+  it("keeps zero tiles — unlike the chip row it replaced, a zero is information", () => {
+    const tiles = statTiles({ applied: 3, interview: 1, offer: 0, rejected: 2, cancelled: 0, total: 6 });
+    expect(tiles).toHaveLength(6);
+    expect(tiles.find((t) => t.key === "offer")).toEqual({ key: "offer", n: 0, label: "Offers" });
+  });
+
+  it("the Total tile reads the board total, not a sum of the others", () => {
+    // total is server-computed; a hand-summed tile would drift the moment a
+    // record carries a status the grid does not show
+    expect(statTiles({ applied: 1, interview: 0, offer: 0, rejected: 0, cancelled: 0, total: 9 })[0]!.n).toBe(9);
   });
 });
 
@@ -87,12 +87,6 @@ describe("format", () => {
     expect(relativeAge("2026-05-01", now)).toBe("3mo");
     expect(relativeAge("2026-09-01", now)).toBe("Sep 1, 2026");
     expect(relativeAge("garbage", now)).toBe("garbage");
-  });
-
-  it("sortPinnedFirst floats pinned groups, keeps order within halves", () => {
-    const gs = [{ company: "A" }, { company: "B" }, { company: "C" }];
-    expect(sortPinnedFirst(gs, new Set(["C"])).map((g) => g.company)).toEqual(["C", "A", "B"]);
-    expect(sortPinnedFirst(gs, new Set()).map((g) => g.company)).toEqual(["A", "B", "C"]);
   });
 
   it("extracts sender display names", () => {
@@ -188,5 +182,55 @@ describe("export filename", () => {
   it("is dated from the LOCAL day, so exports don't collide or mislabel", () => {
     expect(exportFilename(new Date(2026, 7, 7, 23, 30))).toBe("pipeline-2026-08-07.csv");
     expect(exportFilename(new Date(2026, 0, 1, 0, 5))).toBe("pipeline-2026-01-01.csv"); // zero-padded
+  });
+});
+
+describe("boardColumns", () => {
+  // the desktop's own auto-fill arithmetic, at a phone-sized minimum
+  it("fills as many columns as fit, never fewer than one", () => {
+    expect(boardColumns(0)).toBe(1); // before first layout
+    expect(boardColumns(-50)).toBe(1);
+    expect(boardColumns(NaN)).toBe(1);
+    expect(boardColumns(140)).toBe(1); // narrower than one card
+  });
+
+  it("gives a phone two columns and a tablet more", () => {
+    expect(boardColumns(288)).toBe(1); // 320pt screen — too tight for two
+    expect(boardColumns(343)).toBe(2); // 375pt
+    expect(boardColumns(358)).toBe(2); // 390pt
+    expect(boardColumns(398)).toBe(2); // 430pt
+    expect(boardColumns(736)).toBe(4); // tablet
+  });
+
+  it("never packs a column narrower than the minimum", () => {
+    for (const width of [200, 288, 343, 358, 398, 500, 736, 1024]) {
+      const n = boardColumns(width);
+      expect((width - 12 * (n - 1)) / n).toBeGreaterThanOrEqual(150 - 0.001);
+    }
+  });
+});
+
+describe("sortByStage", () => {
+  const a = (status: string, lastActivity: string) => ({ status, lastActivity }) as never;
+
+  it("puts the stage that speaks for the company first", () => {
+    // an offer is the answer to "where do I stand here", however old it is
+    const out = sortByStage([a("rejected", "2026-08-01"), a("offer", "2026-01-01"), a("applied", "2026-07-01")]);
+    expect(out.map((x) => (x as { status: string }).status)).toEqual(["offer", "applied", "rejected"]);
+  });
+
+  it("breaks ties on most recent activity", () => {
+    const out = sortByStage([a("applied", "2026-01-01"), a("applied", "2026-06-01"), a("applied", "2026-03-01")]);
+    expect(out.map((x) => (x as { lastActivity: string }).lastActivity)).toEqual(["2026-06-01", "2026-03-01", "2026-01-01"]);
+  });
+
+  it("does not mutate its input", () => {
+    const list = [a("rejected", "2026-08-01"), a("offer", "2026-01-01")];
+    sortByStage(list);
+    expect((list[0] as { status: string }).status).toBe("rejected");
+  });
+
+  it("covers every status the contract has, so none sorts as unknown", () => {
+    expect([...HEADLINE_ORDER].sort()).toEqual(["applied", "cancelled", "interview", "offer", "rejected"]);
   });
 });

@@ -5,7 +5,8 @@ import { useRouter } from "expo-router";
 import { useBoard } from "../../../src/api/queries";
 import { agenda, boardEvents, localToday, untilLabel, upcomingInterviews, type CalendarEvent } from "../../../src/lib/calendar";
 import { formatDate } from "../../../src/lib/format";
-import { EmptyState, ErrorState, ListSkeleton, Panel, Screen, StatusDot } from "../../../src/ui/components";
+import { Avatar, EmptyState, ErrorState, ListSkeleton, Screen, StatusDot } from "../../../src/ui/components";
+import { Chevron, DesktopCard, SectionLabel } from "../../../src/ui/desktop";
 import { color, space, statusColor, statusLabel, text } from "../../../src/ui/theme";
 import { Pressable } from "react-native";
 
@@ -55,9 +56,9 @@ export default function CalendarScreen() {
         contentContainerStyle={{ padding: space.lg, paddingBottom: space.xxl }}
         stickySectionHeadersEnabled={false}
         renderSectionHeader={({ section }) => (
-          <Text style={[text.faint, { textTransform: "uppercase", letterSpacing: 1, fontSize: 11, marginTop: space.lg, marginBottom: space.sm }]}>
-            {section.title}
-          </Text>
+          <View style={{ marginTop: space.lg, marginBottom: space.sm }}>
+            <SectionLabel>{section.title}</SectionLabel>
+          </View>
         )}
         renderItem={({ item }) => (
           <EventRow event={item} today={today} onOpen={(id) => router.push(`/(app)/application/${encodeURIComponent(id)}`)} />
@@ -76,28 +77,47 @@ function EventRow({ event, today, onOpen }: { event: CalendarEvent; today: strin
       accessibilityLabel={`${event.company}, ${event.role}${event.kind === "interview" ? ", interview" : ""}`}
     >
       {({ pressed }) => (
-        <Panel
+        <DesktopCard
           style={[
-            { flexDirection: "row", alignItems: "center", gap: space.md, marginBottom: space.sm, paddingVertical: space.md },
-            pressed && { backgroundColor: color.elev },
-            event.kind === "interview" && { borderColor: `${statusColor.interview}66` },
+            { marginBottom: space.sm },
+            // an interview still ahead of you wears the amber edge, as on the desktop
+            event.kind === "interview" && upcoming ? { borderColor: `${statusColor.interview}66` } : null,
           ]}
         >
-          <StatusDot status={event.status} />
-          <View style={{ flex: 1 }}>
-            <Text style={text.base} numberOfLines={1}>
-              {event.company} — {event.role}
-            </Text>
-            <Text style={text.faint}>
-              {event.kind === "interview"
-                ? upcoming
-                  ? `Interview ${untilLabel(event.date, today)}${event.time ? ` · ${event.time}` : ""}`
-                  : `Interview${event.time ? ` at ${event.time}` : ""} · ${formatDate(event.date)}`
-                : statusLabel[event.status]}
-            </Text>
+          {/* desktop .chead proportions; an upcoming interview takes the amber edge */}
+          <View
+            style={[
+              { flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: 14, paddingVertical: 13 },
+              pressed && { backgroundColor: "rgba(255,255,255,0.035)" },
+            ]}
+          >
+            <Avatar company={event.company} domain={event.companyDomain} size={36} ring={event.kind === "interview" ? "interview" : undefined} />
+            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+              <Text style={{ color: color.text, fontSize: 14, fontWeight: "600" }} numberOfLines={1}>
+                {event.company} — {event.role}
+              </Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <StatusDot status={event.status} size={7} />
+                <Text
+                  style={{
+                    color: event.kind === "interview" ? statusColor.interview : color.textFaint,
+                    fontSize: 11.5,
+                    fontWeight: event.kind === "interview" ? "700" : "500",
+                    flexShrink: 1,
+                  }}
+                  numberOfLines={1}
+                >
+                  {event.kind === "interview"
+                    ? upcoming
+                      ? `Interview ${untilLabel(event.date, today)}${event.time ? ` · ${event.time}` : ""}`
+                      : `Interview${event.time ? ` at ${event.time}` : ""} · ${formatDate(event.date)}`
+                    : statusLabel[event.status]}
+                </Text>
+              </View>
+            </View>
+            <Chevron />
           </View>
-          <Text style={[text.faint, { fontSize: 18 }]}>›</Text>
-        </Panel>
+        </DesktopCard>
       )}
     </Pressable>
   );

@@ -5,9 +5,9 @@
 import { useEffect, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Button, FadeIn, Panel, Screen } from "./components";
-import { LogoMark } from "./logo";
-import { space, statusColor, text } from "./theme";
+import { Button, FadeIn, Screen } from "./components";
+import { BrandHeader, DesktopCard, ModalHead } from "./desktop";
+import { color, space, statusColor, text } from "./theme";
 
 const KEY = "pipeline.welcomed.v1";
 
@@ -53,20 +53,26 @@ export function Welcome({ onDone }: { onDone: () => void }) {
   return (
     <Screen>
       <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: space.xl, gap: space.md }}>
-        <FadeIn style={{ alignItems: "center" }}>
-          <LogoMark size={64} />
-          <Text style={[text.hero, { textAlign: "center", marginTop: space.lg, marginBottom: space.xs }]}>Welcome to Pipeline</Text>
-          <Text style={[text.dim, { textAlign: "center", marginBottom: space.lg }]}>Three things worth knowing.</Text>
+        <FadeIn>
+          {/* the same introduction every Pipeline surface makes */}
+          <View style={{ marginBottom: space.md }}>
+            <BrandHeader logoSize={44} />
+          </View>
+          {/* desktop `.modal h2` + `.modal p` */}
+          <ModalHead title="Three things worth knowing">Then you're straight onto your board.</ModalHead>
         </FadeIn>
         {PROMISES.map((p, i) => (
           <FadeIn key={p.title} delay={120 + i * 110}>
-            <Panel style={{ flexDirection: "row", gap: space.lg }}>
-              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: p.dot, marginTop: 6 }} />
-              <View style={{ flex: 1, gap: 4 }}>
-                <Text style={[text.base, { fontWeight: "600" }]}>{p.title}</Text>
-                <Text style={text.dim}>{p.body}</Text>
+            {/* the desktop's card surface, not a flat panel */}
+            <DesktopCard>
+              <View style={{ flexDirection: "row", gap: space.md, padding: 16 }}>
+                <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: p.dot, marginTop: 5 }} />
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={{ color: color.text, fontSize: 14, fontWeight: "600" }}>{p.title}</Text>
+                  <Text style={text.dim}>{p.body}</Text>
+                </View>
               </View>
-            </Panel>
+            </DesktopCard>
           </FadeIn>
         ))}
         <FadeIn delay={480}>

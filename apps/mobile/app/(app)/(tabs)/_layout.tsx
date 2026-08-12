@@ -22,7 +22,10 @@ export default function TabsLayout() {
     >
       <Tabs.Screen
         name="index"
-        options={{ title: "Applications", tabBarIcon: ({ color: c }) => <IconBoard color={c} /> }}
+        // No title bar on the board: the desktop's own brand header (logo,
+        // "Pipeline", tagline, sync chip) is the first thing on the screen, and
+        // a second "Applications" bar above it just repeats the tab label.
+        options={{ headerShown: false, title: "Applications", tabBarIcon: ({ color: c }) => <IconBoard color={c} /> }}
       />
       <Tabs.Screen
         name="calendar"

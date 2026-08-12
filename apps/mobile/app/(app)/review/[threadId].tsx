@@ -1,17 +1,19 @@
-// Review modal — the two-tap confirmation this app exists for. Shows why the
-// classifier hesitated (its evidence and confidence), then: "Looks right"
-// keeps the status, or pick the correct one (which also pins it). Push
-// notification taps will land directly here in the next phase.
+// Review modal — the two-tap confirmation this app exists for, laid out the way
+// the desktop's `.review-island` lays it out: metadata tags, the subject large,
+// the sender, the quoted excerpt in its recessed well, the classifier's own
+// reason behind an info glyph, then two equal-weight actions and the learning
+// footnote. Push notification taps land here.
 import { useRef } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { STATUSES, type Application } from "@pipeline/contracts";
 import { useReview } from "../../../src/api/queries";
 import { useResolveReview } from "../../../src/api/mutations";
 import { formatDate } from "../../../src/lib/format";
 import { toast } from "../../../src/ui/toast";
-import { Avatar, Button, EmptyState, Label, Panel, Screen, StatusDot, StatusPill } from "../../../src/ui/components";
-import { color, radius, space, statusColor, statusLabel, text } from "../../../src/ui/theme";
+import { Button, EmptyState, Label, Panel, Screen } from "../../../src/ui/components";
+import { Excerpt, FootNote, ReasonRow, ReviewHead, ReviewTag, StatusChip, StatusLine } from "../../../src/ui/desktop";
+import { color, space, statusLabel } from "../../../src/ui/theme";
 
 export default function ReviewModal() {
   // expo-router already percent-decoded the param — decoding again corrupts
@@ -44,79 +46,68 @@ export default function ReviewModal() {
     toast("Thanks — board updated");
     router.back();
   };
+  // the queue's own size, so the modal can say what the desktop's header says
+  const waiting = review.data?.applications.length ?? 1;
+  const confidence = item.classification ? Math.round(item.classification.confidence * 100) : null;
 
   return (
     <Screen>
       <Stack.Screen options={{ title: item.company }} />
-      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }}>
-        <Panel style={{ flexDirection: "row", alignItems: "center", gap: space.lg }}>
-          <Avatar company={item.company} size={48} />
-          <View style={{ flex: 1, gap: space.xs }}>
-            <Text style={[text.title]} numberOfLines={2}>
-              {item.role}
-            </Text>
-            <Text style={text.dim}>{item.company}</Text>
-            <StatusPill status={item.status} />
-          </View>
-        </Panel>
+      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xxl }}>
+        <Panel style={{ gap: space.md }}>
+          <ReviewHead
+            title="Needs review"
+            sub={`${waiting} uncertain message${waiting === 1 ? "" : "s"} remaining`}
+          />
 
-        <Panel style={{ gap: space.sm }}>
-          <Label>Why it's here</Label>
-          {item.classification ? (
-            <>
-              <Text style={text.dim}>
-                Pipeline read this as “{statusLabel[item.status]}” with {Math.round(item.classification.confidence * 100)}%
-                confidence.
-              </Text>
-              {item.classification.evidence.slice(0, 3).map((e) => (
-                <Text key={e} style={text.faint}>
-                  · “{e}”
-                </Text>
-              ))}
-            </>
-          ) : (
-            <Text style={text.dim}>Pipeline wasn't confident about this one.</Text>
-          )}
-          {item.snippet ? <Text style={[text.faint, { marginTop: space.xs }]}>{item.snippet}</Text> : null}
-          <Text style={text.faint}>Last activity {formatDate(item.lastActivity)}</Text>
+          {/* desktop .review-meta: the tag row */}
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+            <ReviewTag>{statusLabel[item.status]}</ReviewTag>
+            {confidence !== null ? <ReviewTag>{confidence}% classifier confidence</ReviewTag> : null}
+            <ReviewTag>{formatDate(item.lastActivity)}</ReviewTag>
+          </View>
+
+          {/* desktop .review-subject / .review-from */}
+          <View style={{ gap: 6 }}>
+            <Text style={{ color: color.text, fontSize: 20, fontWeight: "700", lineHeight: 25 }}>{item.role}</Text>
+            <Text style={{ color: color.textDim, fontSize: 12.5 }}>{item.company}</Text>
+          </View>
+
+          {item.snippet ? <Excerpt>{item.snippet}</Excerpt> : null}
+
+          <ReasonRow>
+            {item.classification?.evidence.length
+              ? `Read as “${statusLabel[item.status]}” from: ${item.classification.evidence.slice(0, 3).join("; ")}.`
+              : "Pipeline wasn't confident about this one — your answer settles it."}
+          </ReasonRow>
         </Panel>
 
         <Panel style={{ gap: space.md }}>
+          {/* desktop .review-actions: two equal-weight choices, stacked on a phone */}
           <Button
-            title={resolve.isPending ? "Saving…" : `Looks right — keep “${statusLabel[item.status]}”`}
+            title={resolve.isPending ? "Saving…" : `Yes — keep “${statusLabel[item.status]}”`}
             onPress={() => resolve.mutate({ threadId, action: "confirm" }, { onSuccess: done })}
             disabled={resolve.isPending}
           />
           <Label>Or set the correct stage</Label>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
             {STATUSES.filter((s) => s !== item.status).map((s) => (
-              <Pressable
+              <StatusChip
                 key={s}
+                status={s}
+                label={statusLabel[s]}
                 disabled={resolve.isPending}
-                onPress={() => resolve.mutate({ threadId, action: "set", status: s }, { onSuccess: done })}
-                accessibilityRole="button"
                 accessibilityLabel={`Set status to ${statusLabel[s]}`}
-                hitSlop={6}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: space.xs + 2,
-                  borderRadius: radius.pill,
-                  borderWidth: 1,
-                  borderColor: color.border,
-                  backgroundColor: color.elev,
-                  paddingHorizontal: space.md,
-                  paddingVertical: space.xs + 1,
-                }}
-              >
-                <StatusDot status={s} size={7} />
-                <Text style={text.faint}>{statusLabel[s]}</Text>
-              </Pressable>
+                onPress={() => resolve.mutate({ threadId, action: "set", status: s }, { onSuccess: done })}
+              />
             ))}
           </View>
-          {resolve.isError ? (
-            <Text style={[text.faint, { color: statusColor.rejected }]}>Couldn't save — check your connection and try again.</Text>
-          ) : null}
+          <StatusLine kind={resolve.isError ? "error" : resolve.isPending ? "busy" : "idle"}>
+            {resolve.isError ? "Couldn't save — check your connection and try again." : resolve.isPending ? "Saving…" : null}
+          </StatusLine>
+          <FootNote>
+            Your answer is kept on your account and used to sort similar mail. Message bodies are never stored for learning.
+          </FootNote>
         </Panel>
       </ScrollView>
     </Screen>

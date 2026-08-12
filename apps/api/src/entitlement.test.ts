@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { generateLicenseKeypair, issueLicense } from "@pipeline/license";
 import { buildServer } from "./server";
+import { DEMO_THREADS } from "./demo-data";
 
 const kp = generateLicenseKeypair();
 
@@ -48,7 +49,7 @@ describe("Pro entitlement gate — GET /api/analytics", () => {
       const res = await app.inject({ method: "GET", url: "/api/analytics", headers: { cookie, "x-pipeline-license": token } });
       expect(res.statusCode).toBe(200);
       expect(res.json().plan).toBe("pro");
-      expect(res.json().funnel.total).toBe(9);
+      expect(res.json().funnel.total).toBe(DEMO_THREADS.length);
     } finally {
       await app.close();
     }

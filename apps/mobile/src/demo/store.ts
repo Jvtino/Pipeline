@@ -133,6 +133,17 @@ export function demoHandle(path: string, init?: { method?: string; body?: string
     return json({ application: app }, 201);
   }
 
+  const delApp = /^\/api\/applications\/([^/]+)$/.exec(url);
+  if (delApp && method === "DELETE") {
+    const threadId = decodeURIComponent(delApp[1]!);
+    // same rule as the server: only hand-added records can go
+    if (!threadId.startsWith("manual:")) return json({ error: "only hand-added positions can be removed" }, 400);
+    if (!s.apps.has(threadId)) return json({ error: "application not found" }, 404);
+    s.apps.delete(threadId);
+    s.events.delete(threadId);
+    return json({ ok: true });
+  }
+
   const patchApp = /^\/api\/applications\/([^/]+)$/.exec(url);
   if (patchApp && method === "PATCH") {
     const threadId = decodeURIComponent(patchApp[1]!);

@@ -1,48 +1,20 @@
 // Sign-in. Two builds, one screen file:
-//  - Clerk build: email + password against the Clerk instance (social/Apple
-//    buttons join in Phase 3 once the Clerk app is configured).
+//  - Clerk build: email + password against the Clerk instance. The Google /
+//    Microsoft / Apple buttons are NOT here yet — they need the Clerk app's
+//    connections configured first, which is owner-side setup, not code.
 //  - Dev build (no publishable key): email-only sign-in against the API's dev
-//    login — clearly labeled, only works on non-production servers.
+//    login — clearly labeled, only works on non-production servers. The demo
+//    build is this one, so the walkthrough only ever drives this path.
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, Text, TextInput, View } from "react-native";
-import { Link, useRouter } from "expo-router";
+import { Text, View } from "react-native";
+import { useRouter } from "expo-router";
 import { useSignIn } from "@clerk/clerk-expo";
 import { AUTH_MODE, DEMO } from "../../src/auth/mode";
 import { useDevSession } from "../../src/auth/dev";
-import { Button, FadeIn, Panel, Screen } from "../../src/ui/components";
-import { LogoMark } from "../../src/ui/logo";
-import { color, space, text } from "../../src/ui/theme";
-
-const field = {
-  backgroundColor: color.elev,
-  borderColor: color.border2,
-  borderWidth: 1,
-  borderRadius: 12,
-  paddingHorizontal: space.lg,
-  paddingVertical: space.md,
-  color: color.text,
-  fontSize: 15,
-} as const;
-
-function Shell({ children, subtitle }: { children: React.ReactNode; subtitle: string }) {
-  return (
-    <Screen>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={{ flex: 1, justifyContent: "center", padding: space.xl }}
-      >
-        <FadeIn style={{ alignItems: "center", marginBottom: space.xxl }}>
-          <LogoMark size={72} />
-          <Text style={[text.hero, { textAlign: "center", marginTop: space.lg }]}>Pipeline</Text>
-          <Text style={[text.dim, { textAlign: "center", marginTop: space.xs }]}>{subtitle}</Text>
-        </FadeIn>
-        <FadeIn delay={140}>
-          <Panel style={{ gap: space.md }}>{children}</Panel>
-        </FadeIn>
-      </KeyboardAvoidingView>
-    </Screen>
-  );
-}
+import { Button } from "../../src/ui/components";
+import { AuthLink, AuthShell } from "../../src/ui/authshell";
+import { Field, StatusLine } from "../../src/ui/desktop";
+import { space, text } from "../../src/ui/theme";
 
 function ClerkSignIn() {
   const { signIn, setActive, isLoaded } = useSignIn();
@@ -72,37 +44,41 @@ function ClerkSignIn() {
   };
 
   return (
-    <Shell subtitle="Job applications, from your inbox">
-      <TextInput
-        style={field}
-        placeholder="Email"
-        placeholderTextColor={color.textFaint}
+    <AuthShell
+      title="Sign in"
+      subtitle="Your board, your mailboxes, and everything Pipeline has read for you."
+      footer={
+        <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+          <AuthLink href="/(auth)/sign-up" align="auto">
+            Create account
+          </AuthLink>
+          <AuthLink href="/(auth)/forgot-password" align="auto">
+            Forgot password?
+          </AuthLink>
+        </View>
+      }
+    >
+      <Field
+        label="Email"
+        placeholder="you@example.com"
         autoCapitalize="none"
         autoComplete="email"
         keyboardType="email-address"
         value={email}
         onChangeText={setEmail}
       />
-      <TextInput
-        style={field}
-        placeholder="Password"
-        placeholderTextColor={color.textFaint}
+      <Field
+        label="Password"
+        placeholder="Your password"
         secureTextEntry
         autoComplete="current-password"
         value={password}
         onChangeText={setPassword}
       />
-      {error ? <Text style={[text.faint, { color: "#f0556b" }]}>{error}</Text> : null}
-      <Button title={busy ? "Signing in…" : "Sign in"} onPress={submit} disabled={busy || !email || !password} />
-      <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: space.xs }}>
-        <Link href="/(auth)/sign-up" style={[text.dim, { color: color.blue2 }]}>
-          Create account
-        </Link>
-        <Link href="/(auth)/forgot-password" style={[text.dim, { color: color.blue2 }]}>
-          Forgot password?
-        </Link>
-      </View>
-    </Shell>
+      {/* desktop `.cmsg`: the form's own voice, holding its line */}
+      <StatusLine kind={error ? "error" : busy ? "busy" : "idle"}>{error ?? (busy ? "Signing in…" : null)}</StatusLine>
+      <Button title="Sign in" onPress={submit} disabled={busy || !email || !password} />
+    </AuthShell>
   );
 }
 
@@ -129,37 +105,43 @@ function DevSignIn() {
 
   if (DEMO) {
     return (
-      <Shell subtitle="Job applications, from your inbox">
-        <Text style={text.dim}>
-          This is a live demo with a sample inbox — nine fictional applications, ready to explore. Nothing you do here
-          touches real email.
-        </Text>
-        <Button title={busy ? "Opening…" : "Try the demo"} onPress={submit} disabled={busy} />
-        <Text style={text.faint}>
-          In the real app this screen offers email/password plus Google, Microsoft and Apple sign-in.
-        </Text>
-      </Shell>
+      <AuthShell
+        title="Try the demo"
+        subtitle="A sample inbox with nine fictional applications, ready to explore. Nothing here touches real email."
+        footer={
+          <Text style={[text.faint, { textAlign: "center" }]}>
+            In the real app this screen offers email and password, plus Google, Microsoft and Apple sign-in.
+          </Text>
+        }
+      >
+        <StatusLine kind={busy ? "busy" : "idle"}>{busy ? "Opening…" : null}</StatusLine>
+        <Button title="Try the demo" onPress={submit} disabled={busy} />
+      </AuthShell>
     );
   }
 
   return (
-    <Shell subtitle="Development build — dev sign-in">
-      <TextInput
-        style={field}
+    <AuthShell
+      title="Sign in"
+      subtitle="Development build — this signs in through the API's development login."
+      footer={
+        <Text style={[text.faint, { textAlign: "center" }]}>
+          Real sign-in (email and password, Google, Microsoft, Apple) activates once
+          EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY is set.
+        </Text>
+      }
+    >
+      <Field
+        label="Email"
         placeholder="you@example.com"
-        placeholderTextColor={color.textFaint}
         autoCapitalize="none"
         keyboardType="email-address"
         value={email}
         onChangeText={setEmail}
       />
-      {error ? <Text style={[text.faint, { color: "#f0556b" }]}>{error}</Text> : null}
-      <Button title={busy ? "Signing in…" : "Sign in (dev)"} onPress={submit} disabled={busy || !email.includes("@")} />
-      <Text style={text.faint}>
-        No Clerk key configured, so this build signs in through the API's development login. Real sign-in (email/password,
-        Google, Microsoft, Apple) activates when EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY is set.
-      </Text>
-    </Shell>
+      <StatusLine kind={error ? "error" : busy ? "busy" : "idle"}>{error ?? (busy ? "Signing in…" : null)}</StatusLine>
+      <Button title="Sign in (dev)" onPress={submit} disabled={busy || !email.includes("@")} />
+    </AuthShell>
   );
 }
 

@@ -4,17 +4,26 @@
 // interview), the ≤600-char snippet, and message previews with attachment
 // metadata + open-in-mailbox links. The record itself comes from the board
 // cache — no extra fetch for the header.
+import { useEffect, useState } from "react";
 import { Linking, Pressable, ScrollView, Text, View } from "react-native";
-import { Stack, useLocalSearchParams } from "expo-router";
-import { STATUSES, type Application, type Status } from "@pipeline/contracts";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import type { Application, Status } from "@pipeline/contracts";
 import { useBoard, useEvents, useMessages } from "../../../src/api/queries";
-import { useOverrideStatus } from "../../../src/api/mutations";
+import { useOverrideStatus, useRemovePosition } from "../../../src/api/mutations";
 import { daysUntil, localToday, parseInterview, untilLabel } from "../../../src/lib/calendar";
 import { formatDate, senderName } from "../../../src/lib/format";
-import { Avatar, EmptyState, FadeIn, Label, Panel, Screen, StatusDot, StatusPill } from "../../../src/ui/components";
-import { color, radius, space, statusColor, statusLabel, text } from "../../../src/ui/theme";
+import { Avatar, EmptyState, Label, Panel, Screen } from "../../../src/ui/components";
+import { FactRow, StatusLine, TimelineNote, TimelineRail, TimelineRows, TimelineWell } from "../../../src/ui/desktop";
+import { StatusMenu, StatusPillButton } from "../../../src/ui/statusmenu";
+import { toast } from "../../../src/ui/toast";
+import { accent, color, space, statusColor, statusLabel, text } from "../../../src/ui/theme";
+import { emblemDomain } from "../../../src/lib/emblem";
 
 const open = (url: string) => void Linking.openURL(url).catch(() => {});
+
+// The well is designed to sit inside a card with its own inset; inside a
+// Panel that already pads, it goes flush.
+const flushWell = { marginHorizontal: 0, marginTop: 0, marginBottom: 0 } as const;
 
 export default function ApplicationDetail() {
   // expo-router has already percent-decoded the param (twice: path parsing and
@@ -28,6 +37,7 @@ export default function ApplicationDetail() {
   const events = useEvents(threadId);
   const messages = useMessages(threadId);
   const override = useOverrideStatus();
+  const [menuOpen, setMenuOpen] = useState(false);
 
   if (!app) {
     return (
@@ -43,87 +53,61 @@ export default function ApplicationDetail() {
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xxl }}>
         <InterviewSoonBanner app={app} />
         <Panel style={{ flexDirection: "row", alignItems: "center", gap: space.lg }}>
-          <Avatar company={app.company} size={52} />
+          <Avatar company={app.company} domain={emblemDomain(app)} size={52} ring={app.status} />
           <View style={{ flex: 1, gap: space.xs }}>
             <Text style={[text.title]} numberOfLines={2}>
               {app.role}
             </Text>
             <Text style={text.dim}>{app.company}</Text>
-            <StatusPill status={app.status} />
+            {/* desktop: the status pill IS the stage control */}
+            <StatusPillButton
+              status={app.status}
+              overridden={app.overridden}
+              disabled={override.isPending}
+              onPress={() => setMenuOpen(true)}
+            />
           </View>
         </Panel>
+
+        {/* the stage control now lives on the pill above; only its
+            consequences need saying here */}
+        {override.isError ? (
+          <Panel>
+            <Text style={[text.faint, { color: statusColor.rejected }]}>Couldn't save — check your connection and try again.</Text>
+          </Panel>
+        ) : null}
 
         <Panel style={{ gap: space.sm }}>
-          <Label>Move stage</Label>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
-            {STATUSES.map((s) => {
-              const active = app.status === s;
-              return (
-                <Pressable
-                  key={s}
-                  disabled={active || override.isPending}
-                  onPress={() => override.mutate({ threadId, status: s })}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Set status to ${statusLabel[s]}`}
-                  accessibilityState={{ selected: active, disabled: active || override.isPending }}
-                  hitSlop={6}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: space.xs + 2,
-                    borderRadius: radius.pill,
-                    borderWidth: 1,
-                    borderColor: active ? statusColor[s] : color.border,
-                    backgroundColor: active ? `${statusColor[s]}22` : color.elev,
-                    paddingHorizontal: space.md,
-                    paddingVertical: space.xs + 1,
-                    opacity: override.isPending && !active ? 0.5 : 1,
-                  }}
-                >
-                  <StatusDot status={s} size={7} />
-                  <Text style={[text.faint, active && { color: statusColor[s] }]}>{statusLabel[s]}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          {override.isError ? (
-            <Text style={[text.faint, { color: statusColor.rejected }]}>Couldn't save — check your connection and try again.</Text>
-          ) : app.overridden ? (
-            <Text style={text.faint}>This stage is your call — email syncs can't change it back.</Text>
-          ) : (
-            <Text style={text.faint}>Your choice sticks — future email syncs can't change it back.</Text>
-          )}
-        </Panel>
-
-        <Panel style={{ gap: 0 }}>
-          <Label style={{ marginBottom: space.sm }}>Timeline</Label>
-          {(events.data?.events.length
-            ? events.data.events
-            : [{ status: app.status as string, occurredAt: app.lastActivity, source: "sync" }]
-          ).map((e, i, all) => (
-            <View key={`${e.occurredAt}-${i}`} style={{ flexDirection: "row", gap: space.md }}>
-              {/* the rail: dot + connecting line to the next event */}
-              <View style={{ alignItems: "center", width: 10 }}>
-                <View style={{ paddingTop: 5 }}>
-                  <StatusDot status={e.status as Status} size={9} />
-                </View>
-                {i < all.length - 1 ? <View style={{ flex: 1, width: 2, backgroundColor: color.border, marginVertical: 3 }} /> : null}
-              </View>
-              <View style={{ flex: 1, flexDirection: "row", paddingBottom: i < all.length - 1 ? space.lg : 0 }}>
-                <Text style={[text.base, { flex: 1 }]}>{statusLabel[e.status as Status] ?? e.status}</Text>
-                <Text style={text.faint}>
-                  {formatDate(e.occurredAt)}
-                  {e.source === "user" ? " · you" : ""}
-                </Text>
-              </View>
-            </View>
-          ))}
-          <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: space.md }}>
+          <Label>Timeline</Label>
+          {/* the same railed well the board's cards open — a record's history
+              reads identically whether you peek at it or open it */}
+          <TimelineWell style={flushWell}>
+            {events.data ? (
+              <TimelineRows
+                events={
+                  events.data.events.length
+                    ? events.data.events.map((e) => ({
+                        status: e.status as Status,
+                        occurredAt: e.occurredAt,
+                        source: e.source,
+                      }))
+                    : [{ status: app.status, occurredAt: app.lastActivity, source: app.manual ? "user" : "sync" }]
+                }
+                formatDate={formatDate}
+                statusLabel={statusLabel}
+              />
+            ) : (
+              <Text style={[text.faint, { color: color.textDim }]}>
+                {events.isError ? "Couldn't load the history." : "Loading history…"}
+              </Text>
+            )}
+          </TimelineWell>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", gap: space.md }}>
             <Text style={text.faint}>First seen {formatDate(app.firstSeen)}</Text>
             <Text style={text.faint}>Last activity {formatDate(app.lastActivity)}</Text>
           </View>
           {app.reviewedAt ? (
-            <Text style={[text.faint, { marginTop: space.xs }]}>✓ Reviewed by you · {formatDate(app.reviewedAt)}</Text>
+            <Text style={text.faint}>✓ Reviewed by you · {formatDate(app.reviewedAt)}</Text>
           ) : null}
         </Panel>
 
@@ -137,37 +121,107 @@ export default function ApplicationDetail() {
         ) : null}
 
         {messages.data?.messages.length ? (
-          <Panel style={{ gap: space.md }}>
+          <Panel style={{ gap: space.sm }}>
             <Label>Messages</Label>
-            {messages.data.messages.map((m, i) => (
-              <View key={`${m.date}-${i}`} style={{ gap: space.xs, borderTopWidth: i ? 1 : 0, borderTopColor: color.border, paddingTop: i ? space.md : 0 }}>
-                <View style={{ flexDirection: "row", justifyContent: "space-between", gap: space.md }}>
-                  <Text style={[text.base, { fontWeight: "600", flex: 1 }]} numberOfLines={1}>
-                    {senderName(m.from)}
-                  </Text>
-                  <Text style={text.faint}>{formatDate(m.date)}</Text>
-                </View>
-                <Text style={text.dim} numberOfLines={4}>
-                  {m.bodyPreview}
-                </Text>
-                {m.attachments.length ? (
-                  <Text style={text.faint}>
-                    {m.attachments.map((a) => a.name).join(" · ")}
-                  </Text>
-                ) : null}
-                {m.webLink ? (
-                  <Pressable onPress={() => open(m.webLink!)} accessibilityRole="link" accessibilityLabel="Open in mailbox" hitSlop={12}>
-                    <Text style={[text.faint, { color: color.blue2 }]}>Open in mailbox ↗</Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            ))}
+            {/* the desktop shows mail as `.ev` rows on the same rail as the
+                stage changes — same well, same type, a neutral node because a
+                message has no stage of its own */}
+            <TimelineWell style={flushWell}>
+              <TimelineRail>
+                {messages.data.messages.map((m, i) => (
+                  <View key={`${m.date}-${i}`}>
+                    <TimelineNote
+                      title={senderName(m.from)}
+                      body={m.bodyPreview}
+                      meta={formatDate(m.date) + (m.attachments.length ? ` · ${m.attachments.map((a) => a.name).join(" · ")}` : "")}
+                    />
+                    {m.webLink ? (
+                      <Pressable
+                        onPress={() => open(m.webLink!)}
+                        accessibilityRole="link"
+                        accessibilityLabel={`Open the message from ${senderName(m.from)} in your mailbox`}
+                        hitSlop={8}
+                        style={{ minHeight: 44, justifyContent: "center" }}
+                      >
+                        <Text style={{ color: color.blue2, fontSize: 12, fontWeight: "700" }}>Open in mailbox ↗</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                ))}
+              </TimelineRail>
+            </TimelineWell>
           </Panel>
         ) : null}
 
-        {app.manual ? <Text style={[text.faint, { textAlign: "center" }]}>Added by hand — no email thread attached.</Text> : null}
+        {app.manual ? <RemoveManual threadId={threadId} /> : null}
       </ScrollView>
+      <StatusMenu
+        visible={menuOpen}
+        current={app.status}
+        busy={override.isPending}
+        onClose={() => setMenuOpen(false)}
+        onPick={(s) => {
+          setMenuOpen(false);
+          if (s !== app.status) override.mutate({ threadId, status: s });
+        }}
+      />
     </Screen>
+  );
+}
+
+/** The desktop's `.rm-manual` — "Remove position", offered only on hand-added
+ *  records (synced ones would resurrect on the next sync; the server refuses
+ *  them too). Two taps on purpose: the first arms, the second deletes, and the
+ *  arm disarms itself — a slip of the thumb must not destroy data. */
+function RemoveManual({ threadId }: { threadId: string }) {
+  const remove = useRemovePosition();
+  const router = useRouter();
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const t = setTimeout(() => setArmed(false), 4000);
+    return () => clearTimeout(t);
+  }, [armed]);
+  return (
+    <View style={{ gap: space.sm }}>
+      <Text style={[text.faint, { textAlign: "center" }]}>Added by hand — no email thread attached.</Text>
+      <Pressable
+        onPress={() => {
+          if (!armed) return setArmed(true);
+          remove.mutate(threadId, {
+            onSuccess: () => {
+              toast("Removed from your board");
+              router.back();
+            },
+          });
+        }}
+        disabled={remove.isPending}
+        accessibilityRole="button"
+        accessibilityLabel={armed ? "Tap again to confirm removal" : "Remove this position"}
+        accessibilityState={{ disabled: remove.isPending }}
+        style={({ pressed }) => [
+          {
+            alignSelf: "center",
+            minHeight: 44,
+            justifyContent: "center",
+            paddingHorizontal: 14,
+            borderRadius: 9,
+            borderWidth: 1,
+            // desktop .rm-manual: red-tinted border and wash, #ff7d90 label
+            borderColor: armed ? "rgba(240,85,107,0.6)" : "rgba(240,85,107,0.3)",
+            backgroundColor: armed ? "rgba(240,85,107,0.16)" : "rgba(240,85,107,0.08)",
+          },
+          (pressed || remove.isPending) && { opacity: 0.7 },
+        ]}
+      >
+        <Text style={{ color: accent.err, fontSize: 12.5, fontWeight: "600" }}>
+          {remove.isPending ? "Removing…" : armed ? "Tap again to confirm" : "Remove this position"}
+        </Text>
+      </Pressable>
+      <StatusLine kind={remove.isError ? "error" : "idle"}>
+        {remove.isError ? "Couldn't remove — check your connection and try again." : null}
+      </StatusLine>
+    </View>
   );
 }
 
@@ -210,14 +264,14 @@ function InterviewSoonBanner({ app }: { app: Application }) {
 function FactsPanel({ app }: { app: Application }) {
   const e = app.enrichment;
   if (!e) return null;
-  const rows: { label: string; value: string; action?: () => void; hint?: string }[] = [];
+  const rows: { label: string; value: string; action?: () => void }[] = [];
   if (e.interviewDateTime) {
     // Machine-shaped → "Aug 8, 2026 at 14:30"; prose → shown exactly as the
     // email wrote it (formatDate already falls back to raw input).
     const parsed = parseInterview(e.interviewDateTime);
     rows.push({ label: "Interview", value: formatDate(e.interviewDateTime) + (parsed?.time ? ` at ${parsed.time}` : "") });
   }
-  if (e.interviewLink) rows.push({ label: "Join link", value: e.interviewLink, action: () => open(e.interviewLink!), hint: "opens the meeting" });
+  if (e.interviewLink) rows.push({ label: "Join link", value: e.interviewLink, action: () => open(e.interviewLink!) });
   if (e.compensation) rows.push({ label: "Compensation", value: e.compensation });
   if (e.location) rows.push({ label: "Location", value: e.location });
   if (e.recruiterName) {
@@ -233,20 +287,7 @@ function FactsPanel({ app }: { app: Application }) {
     <Panel style={{ gap: space.sm }}>
       <Label>From your email</Label>
       {rows.map((r) => (
-        <Pressable
-          key={r.label + r.value}
-          disabled={!r.action}
-          onPress={r.action}
-          accessibilityRole={r.action ? "link" : undefined}
-          accessibilityLabel={`${r.label}: ${r.value}`}
-          hitSlop={r.action ? 10 : undefined}
-          style={{ flexDirection: "row", gap: space.md }}
-        >
-          <Text style={[text.faint, { width: 108 }]}>{r.label}</Text>
-          <Text style={[text.dim, { flex: 1 }, r.action && { color: color.blue2 }]} numberOfLines={2}>
-            {r.value}
-          </Text>
-        </Pressable>
+        <FactRow key={r.label + r.value} label={r.label} value={r.value} onPress={r.action} />
       ))}
       <Text style={text.faint}>Pulled automatically from the thread — verify anything important against the original email.</Text>
     </Panel>

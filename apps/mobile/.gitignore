@@ -41,3 +41,6 @@ yarn-error.*
 /android
 dist-web/
 dist-demo/
+
+# walkthrough output (built demo bundle + screenshots)
+e2e/out/

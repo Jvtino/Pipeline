@@ -1,0 +1,424 @@
+// A grid you can rearrange with your finger.
+//
+// Hold a card for a moment and it lifts; drag it and the other cards move out
+// of its way as you go, so the board you are looking at while you drag is
+// already the board you will get when you let go. Let go and it drops into
+// place.
+//
+// HOW IT IS BUILT
+// Cards are absolutely positioned from measured heights rather than laid out by
+// flexbox, because reordering has to be able to animate: a card sliding from
+// one slot to another is an animated position, and flexbox has no position to
+// animate. `layoutSlots` (src/lib/dragboard.ts) turns "these are the card
+// heights" into "these are the rectangles", and everything here is bookkeeping
+// on top of that.
+//
+// Everything is measured in CONTENT coordinates (top-left of the grid), never
+// screen coordinates: the drag offset is the finger's own delta plus however
+// far the list has auto-scrolled underneath it, so no part of this needs to
+// know where the board sits on the display.
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import {
+  Animated,
+  Easing,
+  PanResponder,
+  ScrollView,
+  View,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type RefreshControlProps,
+} from "react-native";
+import { indexAt, layoutSlots, moveItem, type Layout } from "../lib/dragboard";
+import { hapticSelect } from "./feedback";
+
+/** How long a finger must rest on a card before it lifts. Long enough not to
+ *  fire while scrolling, short enough not to feel broken. */
+export const PICKUP_MS = 300;
+/** Height of a card we haven't measured yet — only ever on the very first
+ *  frame, and only until its own onLayout lands. */
+const ESTIMATED_CARD = 168;
+/** How close to an edge the held card gets before the list starts scrolling. */
+const EDGE = 96;
+const EDGE_STEP = 9;
+/** Joins card keys into one comparable string. A NUL can't occur in a company
+ *  name, so no pair of different lists can collide — but it is written as an
+ *  escape, because a literal NUL byte in the source makes git call the whole
+ *  file binary and every future diff of it unreadable. */
+const SEP = "\u0000";
+
+export interface DragBoardProps<T> {
+  items: T[];
+  keyOf: (item: T) => string;
+  columns: number;
+  /** Inner content width — the space the grid actually has, padding removed. */
+  width: number;
+  gap: number;
+  /** Off while a search or filter is narrowing the board: rearranging a
+   *  partial view has no honest meaning, since the cards you can't see have
+   *  nowhere to go. */
+  enabled: boolean;
+  padding: number;
+  /** Room under the last row so the add button never covers a card. */
+  paddingBottom?: number;
+  /** `move` shifts an item by one place. It exists so rearranging is reachable
+   *  without a drag: a hold-and-drag gesture cannot be performed under
+   *  VoiceOver or TalkBack, where a touch is a focus, not a grab. */
+  renderItem: (item: T, state: { dragging: boolean; move: (delta: -1 | 1) => void; canMove: boolean }) => ReactNode;
+  /** The whole arrangement, top to bottom, once the card is dropped. */
+  onReorder: (keys: string[]) => void;
+  onMeasureWidth: (width: number) => void;
+  refreshControl?: ReactElement<RefreshControlProps>;
+  header?: ReactNode;
+  empty?: ReactNode;
+}
+
+export function DragBoard<T>({
+  items,
+  keyOf,
+  columns,
+  width,
+  gap,
+  enabled,
+  padding,
+  paddingBottom = 0,
+  renderItem,
+  onReorder,
+  onMeasureWidth,
+  refreshControl,
+  empty,
+}: DragBoardProps<T>) {
+  const [heights, setHeights] = useState<Record<string, number>>({});
+  /** The order being dragged INTO — null when nothing is in the air. */
+  const [working, setWorking] = useState<T[] | null>(null);
+  const [dragKey, setDragKey] = useState<string | null>(null);
+  const [locked, setLocked] = useState(false);
+
+  const list = working ?? items;
+  const keys = list.map(keyOf);
+  const keySig = keys.join(SEP);
+
+  const layout = useMemo(
+    () => layoutSlots(keys.map((k) => heights[k] ?? ESTIMATED_CARD), columns, width || 1, gap),
+    // keySig stands in for `keys`, which is a fresh array on every render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [keySig, heights, columns, width, gap],
+  );
+
+  /* --- mutable mirrors, so the gesture handlers can be built once --------- */
+  const listRef = useRef(list);
+  listRef.current = list;
+  /** Mirror of `working`, so the drop can read the final arrangement without
+   *  doing work inside a state updater (React may run those more than once). */
+  const workingRef = useRef<T[] | null>(working);
+  workingRef.current = working;
+  const layoutRef = useRef<Layout>(layout);
+  layoutRef.current = layout;
+  const keyOfRef = useRef(keyOf);
+  keyOfRef.current = keyOf;
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
+
+  const scrollRef = useRef<ScrollView>(null);
+  const scrollY = useRef(0);
+  const viewportH = useRef(0);
+  const armTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const armedKey = useRef<string | null>(null);
+  const edgeTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  /** Frozen at pickup: where the card was and how far the list had scrolled. */
+  const grab = useRef<{ key: string; x: number; y: number; w: number; h: number; scrollY: number } | null>(null);
+  const draggingRef = useRef(false);
+  /** The finger's last offset from where it grabbed. The edge-scroll timer
+   *  needs it: the list moves while the finger holds still, so the card's
+   *  position and its target have to be recomputed from it on every tick. */
+  const lastDelta = useRef({ dx: 0, dy: 0 });
+
+  /** One animated position per card. Kept in a ref map so a card keeps its
+   *  value (and therefore animates from where it actually is) across renders. */
+  const positions = useRef(new Map<string, Animated.ValueXY>()).current;
+  /** The held card's offset from its frozen slot. */
+  const lift = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
+
+  const slotSig = layout.slots.map((s) => `${Math.round(s.x)},${Math.round(s.y)}`).join(";");
+
+  // Move every card that isn't in the air to where it now belongs. While a drag
+  // is happening that's an animation — the whole point of the feature. When
+  // nothing is being dragged (first paint, a refresh, a rotation) it's a silent
+  // jump, because animating those would be cards drifting around on their own.
+  useEffect(() => {
+    const running: Animated.CompositeAnimation[] = [];
+    for (let i = 0; i < listRef.current.length; i++) {
+      const k = keyOfRef.current(listRef.current[i]!);
+      const slot = layout.slots[i];
+      if (!slot) continue;
+      const existing = positions.get(k);
+      // not yet rendered once — render creates it at the right slot
+      if (!existing) continue;
+      if (k === dragKey) continue; // follows the finger, not the grid
+      if (!dragKey) {
+        existing.setValue({ x: slot.x, y: slot.y });
+        continue;
+      }
+      running.push(
+        Animated.timing(existing, {
+          toValue: { x: slot.x, y: slot.y },
+          duration: 190,
+          easing: Easing.out(Easing.cubic),
+          // JS-driven throughout: the held card's offset is set from the
+          // gesture on the JS thread, and a value can't be handed between
+          // drivers mid-flight without RN objecting.
+          useNativeDriver: false,
+        }),
+      );
+    }
+    if (running.length) Animated.parallel(running).start();
+    // A company that drops off the board leaves an animated value and a
+    // measured height behind. Left alone they accumulate, and if that company
+    // ever returns it paints one frame at its old slot.
+    if (!dragKey) {
+      const live = new Set(listRef.current.map((item) => keyOfRef.current(item)));
+      for (const k of positions.keys()) if (!live.has(k)) positions.delete(k);
+      setHeights((prev) => {
+        const stale = Object.keys(prev).filter((k) => !live.has(k));
+        if (!stale.length) return prev;
+        const next: Record<string, number> = {};
+        for (const k of Object.keys(prev)) if (live.has(k)) next[k] = prev[k]!;
+        return next;
+      });
+    }
+    // slotSig/keySig stand in for the layout and list identities
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slotSig, keySig, dragKey]);
+
+  /* --- the gesture ------------------------------------------------------- */
+
+  const stopEdgeScroll = useCallback(() => {
+    if (edgeTimer.current) clearInterval(edgeTimer.current);
+    edgeTimer.current = null;
+  }, []);
+
+  const disarm = useCallback(() => {
+    if (armTimer.current) clearTimeout(armTimer.current);
+    armTimer.current = null;
+    armedKey.current = null;
+    setLocked(false);
+  }, []);
+
+  const arm = useCallback(
+    (key: string) => {
+      if (!enabledRef.current || draggingRef.current) return;
+      if (armTimer.current) clearTimeout(armTimer.current);
+      armTimer.current = setTimeout(() => {
+        armedKey.current = key;
+        // the list must stop scrolling before the finger starts dragging,
+        // otherwise both happen at once
+        setLocked(true);
+        hapticSelect();
+      }, PICKUP_MS);
+    },
+    [],
+  );
+
+  const finish = useCallback(() => {
+    stopEdgeScroll();
+    draggingRef.current = false;
+    grab.current = null;
+    armedKey.current = null;
+    if (armTimer.current) clearTimeout(armTimer.current);
+    armTimer.current = null;
+    setLocked(false);
+    setDragKey(null);
+    const dropped = workingRef.current;
+    workingRef.current = null;
+    setWorking(null);
+    if (dropped) onReorder(dropped.map((item) => keyOfRef.current(item)));
+    lift.setValue({ x: 0, y: 0 });
+  }, [lift, onReorder, stopEdgeScroll]);
+
+  /** Put the held card under the finger and work out which slot it is over.
+   *  Called on every finger move AND on every auto-scroll tick, because the
+   *  list sliding underneath a still finger changes both answers. */
+  const track = useCallback(() => {
+    const held = grab.current;
+    if (!held) return;
+    const { dx, dy } = lastDelta.current;
+    const drift = scrollY.current - held.scrollY;
+    lift.setValue({ x: dx, y: dy + drift });
+
+    const centreX = held.x + dx + held.w / 2;
+    const centreY = held.y + dy + drift + held.h / 2;
+
+    const target = indexAt(centreX, centreY, layoutRef.current.slots);
+    const from = listRef.current.findIndex((item) => keyOfRef.current(item) === held.key);
+    if (from >= 0 && target !== from) {
+      const next = moveItem(listRef.current, from, target);
+      if (next !== listRef.current) {
+        hapticSelect();
+        setWorking(next as T[]);
+      }
+    }
+
+    // Near an edge, walk the list along so a card can be dragged somewhere
+    // off-screen without letting go. The direction is re-read every tick — a
+    // finger that crosses back into the middle has to stop the scrolling, and
+    // one that crosses to the other edge has to reverse it.
+    const withinView = centreY - scrollY.current;
+    const direction = withinView < EDGE ? -1 : withinView > viewportH.current - EDGE ? 1 : 0;
+    if (direction === 0) {
+      stopEdgeScroll();
+      return;
+    }
+    const max = Math.max(0, layoutRef.current.height + padding * 2 + paddingBottom - viewportH.current);
+    const next = Math.min(max, Math.max(0, scrollY.current + direction * EDGE_STEP));
+    if (next === scrollY.current) {
+      // already at the very top or bottom — nowhere left to go, so don't spin
+      // a timer that can never change anything
+      stopEdgeScroll();
+      return;
+    }
+    scrollRef.current?.scrollTo({ y: next, animated: false });
+    if (!edgeTimer.current) edgeTimer.current = setInterval(() => track(), 16);
+  }, [lift, padding, paddingBottom, stopEdgeScroll]);
+
+  const responder = useMemo(
+    () =>
+      PanResponder.create({
+        // Taps must still reach the cards, so this never claims on touch-down —
+        // only once a held card has armed it.
+        onStartShouldSetPanResponder: () => false,
+        onMoveShouldSetPanResponder: (_e, g) => {
+          if (!armedKey.current) {
+            // a finger that set off scrolling was never trying to pick anything up
+            if (Math.abs(g.dx) + Math.abs(g.dy) > 10) disarm();
+            return false;
+          }
+          return true;
+        },
+        onPanResponderGrant: () => {
+          const key = armedKey.current;
+          if (!key) return;
+          const index = listRef.current.findIndex((item) => keyOfRef.current(item) === key);
+          const slot = layoutRef.current.slots[index];
+          if (index < 0 || !slot) return disarm();
+          grab.current = { key, x: slot.x, y: slot.y, w: slot.w, h: slot.h, scrollY: scrollY.current };
+          draggingRef.current = true;
+          lastDelta.current = { dx: 0, dy: 0 };
+          lift.setValue({ x: 0, y: 0 });
+          setDragKey(key);
+          setWorking(listRef.current.slice());
+        },
+        onPanResponderMove: (_e, g) => {
+          lastDelta.current = { dx: g.dx, dy: g.dy };
+          track();
+        },
+        onPanResponderRelease: finish,
+        onPanResponderTerminate: finish,
+        onPanResponderTerminationRequest: () => false,
+      }),
+    [disarm, finish, lift, track],
+  );
+
+  useEffect(
+    () => () => {
+      if (armTimer.current) clearTimeout(armTimer.current);
+      if (edgeTimer.current) clearInterval(edgeTimer.current);
+    },
+    [],
+  );
+
+  /** Move one card a single place, and save the result — the same arrangement
+   *  a drag would have produced, reachable from an accessibility action. */
+  const moveByOne = useCallback(
+    (key: string, delta: -1 | 1) => {
+      const from = listRef.current.findIndex((item) => keyOfRef.current(item) === key);
+      const to = from + delta;
+      if (from < 0 || to < 0 || to >= listRef.current.length) return;
+      const next = moveItem(listRef.current, from, to);
+      if (next === listRef.current) return;
+      hapticSelect();
+      onReorder(next.map((item) => keyOfRef.current(item)));
+    },
+    [onReorder],
+  );
+
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrollY.current = e.nativeEvent.contentOffset.y;
+  };
+
+  const measure = (key: string) => (e: LayoutChangeEvent) => {
+    const h = Math.round(e.nativeEvent.layout.height);
+    setHeights((prev) => (Math.abs((prev[key] ?? 0) - h) < 1 ? prev : { ...prev, [key]: h }));
+  };
+
+  return (
+    <ScrollView
+      ref={scrollRef}
+      scrollEnabled={!locked}
+      onScroll={onScroll}
+      scrollEventThrottle={16}
+      refreshControl={refreshControl}
+      onLayout={(e) => {
+        viewportH.current = e.nativeEvent.layout.height;
+        onMeasureWidth(e.nativeEvent.layout.width - padding * 2);
+      }}
+      contentContainerStyle={{ padding, paddingBottom: padding + paddingBottom, flexGrow: 1 }}
+    >
+      {items.length === 0 ? (
+        empty
+      ) : (
+        <View style={{ height: layout.height, width: width || undefined }} {...responder.panHandlers}>
+          {list.map((item, i) => {
+            const key = keyOf(item);
+            const slot = layout.slots[i];
+            if (!slot) return null;
+            // Created on the spot rather than in an effect: an effect runs
+            // AFTER this render, so a card arriving on a refresh would have
+            // returned null here and had nothing to trigger a second render.
+            let position = positions.get(key);
+            if (!position) {
+              position = new Animated.ValueXY({ x: slot.x, y: slot.y });
+              positions.set(key, position);
+            }
+            const dragging = key === dragKey;
+            return (
+              <Animated.View
+                key={key}
+                onLayout={measure(key)}
+                onTouchStart={() => arm(key)}
+                onTouchEnd={() => {
+                  if (!draggingRef.current) disarm();
+                }}
+                onTouchCancel={() => {
+                  if (!draggingRef.current) disarm();
+                }}
+                style={{
+                  position: "absolute",
+                  width: slot.w,
+                  // the held card is pulled out of the flow of the grid: it
+                  // keeps the slot it was picked up from and rides the finger
+                  transform: [
+                    { translateX: dragging ? Animated.add(position.x, lift.x) : position.x },
+                    { translateY: dragging ? Animated.add(position.y, lift.y) : position.y },
+                    { scale: dragging ? 1.04 : 1 },
+                  ],
+                  zIndex: dragging ? 20 : 1,
+                  ...(dragging
+                    ? {
+                        shadowColor: "#000",
+                        shadowOpacity: 0.5,
+                        shadowRadius: 20,
+                        shadowOffset: { width: 0, height: 12 },
+                        elevation: 18,
+                      }
+                    : null),
+                }}
+              >
+                {renderItem(item, { dragging, move: (d) => moveByOne(key, d), canMove: enabled })}
+              </Animated.View>
+            );
+          })}
+        </View>
+      )}
+    </ScrollView>
+  );
+}

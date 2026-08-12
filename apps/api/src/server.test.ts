@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { boardSchema } from "@pipeline/contracts";
 import { buildServer } from "./server";
 import { signSession, SESSION_COOKIE } from "./auth";
+import { DEMO_THREADS } from "./demo-data";
 
 /** Log in via the dev login and return the session cookie pair for subsequent requests. */
 export async function login(app: FastifyInstance, email = "demo@pipeline.local"): Promise<string> {
@@ -39,7 +40,7 @@ describe("api server (authenticated)", () => {
       expect(res.statusCode).toBe(200);
       const body = res.json();
       expect(() => boardSchema.parse(body)).not.toThrow();
-      expect(body.counts.total).toBe(9); // demo seeded on first login
+      expect(body.counts.total).toBe(DEMO_THREADS.length); // demo seeded on first login
       expect(body.groups.some((g: { company: string }) => g.company === "Acme Robotics")).toBe(true);
     } finally {
       await app.close();
@@ -88,7 +89,7 @@ describe("api server (authenticated)", () => {
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ removed: 0, connections: 0, results: [] });
       // the seeded demo board is untouched when there's nothing to rebuild from
-      expect((await app.inject({ method: "GET", url: "/api/applications", headers: { cookie } })).json().counts.total).toBe(9);
+      expect((await app.inject({ method: "GET", url: "/api/applications", headers: { cookie } })).json().counts.total).toBe(DEMO_THREADS.length);
     } finally {
       await app.close();
     }
@@ -198,8 +199,8 @@ describe("api server (authenticated)", () => {
       // both seeded with the same demo set, but as separate rows under separate users
       const boardA = (await app.inject({ method: "GET", url: "/api/applications", headers: { cookie: a } })).json();
       const boardB = (await app.inject({ method: "GET", url: "/api/applications", headers: { cookie: b } })).json();
-      expect(boardA.counts.total).toBe(9);
-      expect(boardB.counts.total).toBe(9);
+      expect(boardA.counts.total).toBe(DEMO_THREADS.length);
+      expect(boardB.counts.total).toBe(DEMO_THREADS.length);
       // /auth/me reflects the right identity per cookie
       expect((await app.inject({ method: "GET", url: "/auth/me", headers: { cookie: a } })).json().user.email).toBe("alice@x.com");
       expect((await app.inject({ method: "GET", url: "/auth/me", headers: { cookie: b } })).json().user.email).toBe("bob@x.com");

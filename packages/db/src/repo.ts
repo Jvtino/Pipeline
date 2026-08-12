@@ -106,6 +106,18 @@ export async function deleteMailConnection(db: Database, userId: string, connect
   return rows.length > 0;
 }
 
+/** Remove a hand-added position. Deliberately refuses synced records: deleting
+ *  one of those would just resurrect it on the next sync, so the honest control
+ *  there is the status override. Events cascade with the row. */
+export async function deleteManualApplication(db: Database, userId: string, threadId: string): Promise<boolean> {
+  if (!threadId.startsWith("manual:")) return false;
+  const rows = await db
+    .delete(applications)
+    .where(and(eq(applications.userId, userId), eq(applications.threadId, threadId)))
+    .returning({ id: applications.id });
+  return rows.length > 0;
+}
+
 /** Re-encrypt + store a rotated secret (after a token refresh). */
 export async function updateMailConnectionSecret(
   db: Database,

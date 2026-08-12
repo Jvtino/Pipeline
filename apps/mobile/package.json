@@ -17,6 +17,7 @@
     "@expo/metro-runtime": "~57.0.8",
     "@pipeline/classify": "workspace:*",
     "@pipeline/contracts": "workspace:*",
+    "@pipeline/demo": "workspace:*",
     "@pipeline/tokens": "workspace:*",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@tanstack/query-async-storage-persister": "^5.101.4",

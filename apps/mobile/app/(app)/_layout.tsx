@@ -8,6 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useSession } from "../../src/auth/session";
 import { consumeColdStartTap, onNotificationTap, registerForPush } from "../../src/notifications";
 import { Booting, Screen } from "../../src/ui/components";
+import { HeaderBack } from "../../src/ui/desktop";
 import { Welcome, useWelcomed } from "../../src/ui/welcome";
 import { color } from "../../src/ui/theme";
 
@@ -60,9 +61,20 @@ export default function AppLayout() {
         // Web renders instant page changes (browser convention); native keeps
         // the platform slide transition.
         animation: Platform.OS === "web" ? "none" : undefined,
+        // Every pushed screen gets an explicit way back. The stack draws its own
+        // on native but not on web, where a detail screen was a dead end.
+        headerLeft: () => (
+          <HeaderBack
+            onPress={() => {
+              // a notification tap can land here with nothing behind it
+              if (router.canGoBack()) router.back();
+              else router.replace("/(app)/(tabs)");
+            }}
+          />
+        ),
       }}
     >
-      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen name="(tabs)" options={{ headerShown: false, headerLeft: undefined }} />
       <Stack.Screen name="application/[threadId]" options={{ title: "" }} />
       <Stack.Screen name="add-position" options={{ presentation: "modal", title: "Add position" }} />
       <Stack.Screen name="stats" options={{ title: "Your numbers" }} />

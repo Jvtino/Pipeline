@@ -36,9 +36,11 @@ import { registerAuthRoutes, resolveDevLoginEnabled } from "./auth-routes";
 import { registerProRoutes } from "./pro-routes";
 import { clerkConfigFromEnv, createBearerVerifier, clerkIdentityDeleter, type BearerVerifier } from "./clerk";
 import { registerMobileRoutes } from "./mobile-routes";
+import { registerLogoRoutes } from "./logo-routes";
 import { expoPushGateway } from "./push";
 import { notifyTransitions, notifyInterviewReminders, type NotifyDeps } from "./notifications";
 import { memoryPendingStore, redisPendingStore } from "./pending-store";
+import { boardSourceLabel } from "./board-source";
 import { backgroundSyncStatus, setBackgroundSync } from "./background-sync";
 import { startSyncScheduler } from "./scheduler";
 import { syncAllConnections } from "./sync-service";
@@ -55,6 +57,9 @@ import {
 
 export interface ServerOptions {
   transport?: HttpTransport; // injected in tests; defaults to real fetch
+  // Fetcher for company emblems. Injected in tests so the logo route never
+  // reaches the network there; defaults to real fetch.
+  logoFetch?: typeof fetch;
   // Local single-user mode (the desktop launcher): persist the master key,
   // session secret and DB to ~/.pipeline so connected mailboxes survive a
   // restart. Defaults to off, so tests stay ephemeral + isolated. Hosted
@@ -175,7 +180,9 @@ export async function buildServer(opts: ServerOptions = {}) {
     // the whole board. Limit capped so a typo can't request the world twice.
     const groupLimit = pageParam(q.groupLimit, 500);
     const groupOffset = pageParam(q.groupOffset, Number.MAX_SAFE_INTEGER);
-    const board = await getBoardForUser(store.db, user.id, "demo");
+    // The board's `source` is user-facing copy (the mobile header chip prints
+    // it verbatim), so it has to describe what actually fed the board.
+    const board = await getBoardForUser(store.db, user.id, boardSourceLabel(await getMailConnections(store.db, user.id)));
     return boardSchema.parse(pageBoard(board, groupLimit, groupOffset)); // validate against the shared contract before returning
   });
 
@@ -321,6 +328,12 @@ export async function buildServer(opts: ServerOptions = {}) {
     pending,
     mobileReturnUrl: process.env.MOBILE_REDIRECT_URL,
   });
+
+  // Company emblems for board cards. Unauthenticated by necessity (an <Image>
+  // carries no token) and by safety (it says nothing about any user) — the
+  // point of it living here is that the phone never asks a logo service which
+  // companies its owner applied to.
+  registerLogoRoutes(app, { fetchImpl: opts.logoFetch });
 
   // Mobile endpoints: devices/push, server-side writes, review queue, connect
   // tokens (shares the OAuth pending store), account deletion, meta/flags.

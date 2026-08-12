@@ -11,10 +11,13 @@
 // caller passes in what the platform knows (where the API is), and the demo
 // mark is returned as plain shape data for the renderer to draw.
 
-/** Domains the server has already said it has nothing for. Remembered for the
- *  life of the app so a company with no logo costs one request, not one per
- *  card per scroll. */
-const missing = new Set<string>();
+/** Domains that have just failed to load. Remembered so a company with no logo
+ *  costs one request rather than one per card per scroll — but remembered only
+ *  for a WHILE, because the image layer reports "no logo" and "you were on the
+ *  underground" identically, and one offline board load must not leave the
+ *  whole app in monogram mode until it is restarted. */
+const missing = new Map<string, number>();
+const MISS_TTL_MS = 10 * 60 * 1000;
 
 const HOSTNAME = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
 
@@ -28,14 +31,19 @@ export function normalizeDomain(domain?: string | null): string | null {
   return d;
 }
 
-export function markLogoMissing(domain?: string | null): void {
+export function markLogoMissing(domain?: string | null, now = Date.now()): void {
   const d = normalizeDomain(domain);
-  if (d) missing.add(d);
+  if (d) missing.set(d, now + MISS_TTL_MS);
 }
 
-export function isLogoMissing(domain?: string | null): boolean {
+export function isLogoMissing(domain?: string | null, now = Date.now()): boolean {
   const d = normalizeDomain(domain);
-  return d !== null && missing.has(d);
+  if (d === null) return false;
+  const until = missing.get(d);
+  if (until === undefined) return false;
+  if (until > now) return true;
+  missing.delete(d);
+  return false;
 }
 
 /** Test-only: the miss set outlives a component, so a suite that fills it has
@@ -45,10 +53,32 @@ export function resetMissingLogos(): void {
 }
 
 /** The real emblem's address — our own API, or nothing to ask for. */
-export function emblemUri(domain: string | null | undefined, apiUrl: string): string | null {
+export function emblemUri(domain: string | null | undefined, apiUrl: string, now = Date.now()): string | null {
   const d = normalizeDomain(domain);
-  if (!d || missing.has(d)) return null;
+  if (!d || isLogoMissing(d, now)) return null;
   return `${apiUrl}/api/logo/${d}`;
+}
+
+/**
+ * The domain to ask about for a record, or null when its domain is not the
+ * employer's.
+ *
+ * A record the classifier could not trace past the job board keeps the BOARD's
+ * domain (`linkedin.com`, `myworkday.com`), so asking for its logo would put
+ * LinkedIn's mark on a card that is not LinkedIn. Those are skipped.
+ *
+ * KNOWN LIMIT, deliberately not solved here: when the employer IS recovered
+ * from an applicant-tracking email, the classifier has no domain to go with the
+ * name and builds one (`guessCompanyDomain`: "Acme Robotics" → acmerobotics.com).
+ * That guess is usually right, and suppressing every guessed domain would drop
+ * the emblem for most companies that recruit through Greenhouse or Lever — but
+ * when it is wrong it can show a different real company's logo. Telling the two
+ * apart needs the classifier to say which domains it observed and which it
+ * invented, which is its own change.
+ */
+export function emblemDomain(record: { companyDomain?: string; platformFallback?: boolean } | undefined | null): string | null {
+  if (!record || record.platformFallback) return null;
+  return record.companyDomain ?? null;
 }
 
 /* ---------------------------------------------------------------------------

@@ -3,13 +3,15 @@
 // status timeline dates. Grouped into an agenda (newest day first, upcoming
 // interviews surfaced separately).
 import type { Application, Status } from "@pipeline/contracts";
+import { emblemDomain } from "./emblem";
 
 export interface CalendarEvent {
   date: string; // YYYY-MM-DD
   time?: string; // HH:MM when the source carried one
   threadId: string;
   company: string;
-  /** carried so the agenda row can show the company's emblem */
+  /** carried so the agenda row can show the company's emblem — already
+   *  resolved, so a job-board record shows no emblem rather than the board's */
   companyDomain: string;
   role: string;
   kind: "interview" | "status";
@@ -57,12 +59,12 @@ export function boardEvents(apps: Application[]): CalendarEvent[] {
     if (interview) {
       const date = dayOf(interview);
       if (date) {
-        out.push({ date, time: timeOf(interview), threadId: a.threadId, company: a.company, companyDomain: a.companyDomain, role: a.role, kind: "interview", status: a.status });
+        out.push({ date, time: timeOf(interview), threadId: a.threadId, company: a.company, companyDomain: emblemDomain(a) ?? "", role: a.role, kind: "interview", status: a.status });
       }
     }
     const activity = dayOf(a.lastActivity);
     if (activity) {
-      out.push({ date: activity, threadId: a.threadId, company: a.company, companyDomain: a.companyDomain, role: a.role, kind: "status", status: a.status });
+      out.push({ date: activity, threadId: a.threadId, company: a.company, companyDomain: emblemDomain(a) ?? "", role: a.role, kind: "status", status: a.status });
     }
   }
   return out;

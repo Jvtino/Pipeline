@@ -9,6 +9,7 @@ import { formatDate } from "../../../src/lib/format";
 import { Avatar, EmptyState, ErrorState, ListSkeleton, Screen, StatusDot } from "../../../src/ui/components";
 import { Chevron, DesktopCard, SectionLabel } from "../../../src/ui/desktop";
 import { color, space, statusColor, statusLabel, text } from "../../../src/ui/theme";
+import { emblemDomain } from "../../../src/lib/emblem";
 
 export default function AlertsScreen() {
   const review = useReview();
@@ -87,7 +88,7 @@ export default function AlertsScreen() {
                     pressed && { backgroundColor: "rgba(255,255,255,0.035)" },
                   ]}
                 >
-                  <Avatar company={item.company} domain={item.companyDomain} ring={item.status} />
+                  <Avatar company={item.company} domain={emblemDomain(item)} ring={item.status} />
                   <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
                     <Text style={{ color: color.text, fontSize: 15.5, fontWeight: "700", letterSpacing: -0.2 }} numberOfLines={1}>
                       {item.company}

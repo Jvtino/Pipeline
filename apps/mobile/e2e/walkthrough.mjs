@@ -64,7 +64,10 @@ async function touchDrag(page, from, to, { hold = 480, steps = 14 } = {}) {
   await cdp.detach();
 }
 
-const CARD = '[aria-label$="Hold and drag to move this card."]';
+// Every company card ends this way. Deliberately NOT the drag hint: that hint
+// is not on the label any more, precisely because a screen reader can't act on
+// it.
+const CARD = '[aria-label$="Open its positions."]';
 const cardOrder = (page) => page.$$eval(CARD, (els) => els.map((e) => e.getAttribute("aria-label").split(",")[0]));
 
 const checks = [];
@@ -132,6 +135,10 @@ try {
   // the arrangement is the user's, so it has to outlive the screen
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("pipeline.board.order.v1") ?? "null"));
   check("the new arrangement is written down, not just drawn", Array.isArray(saved) && saved[0] === orderAfter[0]);
+  // a drag is unperformable under a screen reader, so the same rearranging is
+  // offered as an action — and the card must not promise a gesture instead
+  const label = await page.locator(CARD).first().getAttribute("aria-label");
+  check("a card's label doesn't promise a gesture a screen reader can't make", !/Hold and drag/.test(label ?? ""));
 
   // --- stat tiles filter the board -----------------------------------------
   const ACME_CARD = /^Acme Robotics, \d+ position/;

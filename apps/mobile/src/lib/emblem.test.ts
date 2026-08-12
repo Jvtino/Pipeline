@@ -3,7 +3,7 @@
 // a direct request to a logo service would tell that service which companies
 // the person is applying to.
 import { describe, it, expect, beforeEach } from "vitest";
-import { demoEmblem, emblemUri, isLogoMissing, markLogoMissing, normalizeDomain, resetMissingLogos } from "./emblem";
+import { demoEmblem, emblemDomain, emblemUri, isLogoMissing, markLogoMissing, normalizeDomain, resetMissingLogos } from "./emblem";
 
 const API = "https://api.example.test";
 
@@ -43,6 +43,13 @@ describe("emblemUri", () => {
     expect(emblemUri("stripe.com", API)).not.toBeNull();
   });
 
+  it("forgets a miss after a while — one trip through a tunnel must not put the whole app in monogram mode", () => {
+    const t0 = 1_000_000;
+    markLogoMissing("stripe.com", t0);
+    expect(emblemUri("stripe.com", API, t0 + 60_000)).toBeNull();
+    expect(emblemUri("stripe.com", API, t0 + 11 * 60_000)).toBe("https://api.example.test/api/logo/stripe.com");
+  });
+
   it("treats www and bare host as the same company", () => {
     markLogoMissing("www.monzo.com");
     expect(emblemUri("monzo.com", API)).toBeNull();
@@ -74,5 +81,24 @@ describe("demoEmblem", () => {
         if (p.kind === "path") expect(p.d).toMatch(/^M[\d\s.LHVZ-]+$/i);
       }
     }
+  });
+});
+
+describe("emblemDomain", () => {
+  it("uses the employer's own domain", () => {
+    expect(emblemDomain({ companyDomain: "stripe.com" })).toBe("stripe.com");
+  });
+
+  it("asks for nothing when the record never got past the job board", () => {
+    // the domain on one of these is LinkedIn's or Workday's, so a logo would be
+    // the job board's mark sitting on a card that is not the job board
+    expect(emblemDomain({ companyDomain: "linkedin.com", platformFallback: true })).toBeNull();
+    expect(emblemDomain({ companyDomain: "myworkday.com", platformFallback: true })).toBeNull();
+  });
+
+  it("copes with a record that has no domain at all", () => {
+    expect(emblemDomain({})).toBeNull();
+    expect(emblemDomain(undefined)).toBeNull();
+    expect(emblemDomain(null)).toBeNull();
   });
 });

@@ -30,13 +30,31 @@ const DEFAULT_SOURCES = [
   "https://www.google.com/s2/favicons?domain={domain}&sz=128",
 ];
 
+/** Formats we will serve. SVG is deliberately absent: an SVG is a document
+ *  that can carry script, and one served from OUR origin runs with our origin's
+ *  privileges — a logo provider would become a way to run code next to a user's
+ *  board. Raster only, and the type we send is one of these rather than
+ *  whatever the provider claimed. */
+const ALLOWED_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "image/avif",
+  "image/bmp",
+  "image/x-icon",
+  "image/vnd.microsoft.icon",
+]);
+
 const MAX_BYTES = 256 * 1024;
 const FETCH_TIMEOUT_MS = 4000;
 /** A logo changes about never; a miss might be a provider hiccup, so it is
  *  forgotten far sooner than a hit. */
 const HIT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MISS_TTL_MS = 6 * 60 * 60 * 1000;
-const MAX_ENTRIES = 2000;
+/** Bounded by BYTES, not entries: 2000 × 256 KiB would have been half a
+ *  gigabyte, which is not what "a couple of megabytes of icons" meant. */
+const MAX_CACHE_BYTES = 8 * 1024 * 1024;
 
 interface Entry {
   expires: number;
@@ -63,16 +81,44 @@ export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps = {
     deps.sources ??
     (process.env.LOGO_SOURCES?.split(",").map((s) => s.trim()).filter(Boolean) ?? DEFAULT_SOURCES);
   const cache = new Map<string, Entry>();
+  /** Lookups already in flight, so twenty cards for one company on a cold
+   *  cache make one trip to the provider chain rather than twenty. */
+  const inFlight = new Map<string, Promise<Entry>>();
+  let cachedBytes = 0;
 
   const remember = (domain: string, entry: Entry) => {
-    // plain bounded cache: oldest insertion goes first, no LRU bookkeeping for
-    // what is at most a couple of megabytes of icons
-    if (cache.size >= MAX_ENTRIES) {
-      const oldest = cache.keys().next().value;
-      if (oldest !== undefined) cache.delete(oldest);
-    }
+    // plain insertion-order eviction — no LRU bookkeeping for a few megabytes
+    // of icons, but bounded by their actual size
+    cachedBytes += entry.body?.length ?? 0;
     cache.set(domain, entry);
+    while (cachedBytes > MAX_CACHE_BYTES) {
+      const oldest = cache.keys().next().value;
+      if (oldest === undefined) break;
+      cachedBytes -= cache.get(oldest)?.body?.length ?? 0;
+      cache.delete(oldest);
+    }
   };
+
+  /** Read at most MAX_BYTES, and stop pulling as soon as that is exceeded — a
+   *  provider that streams a gigabyte with no content-length must not be
+   *  buffered in full before we decide we don't want it. */
+  async function readCapped(res: Response): Promise<Buffer | null> {
+    const reader = res.body?.getReader();
+    if (!reader) return null;
+    const chunks: Buffer[] = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_BYTES) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(Buffer.from(value));
+    }
+    return total ? Buffer.concat(chunks) : null;
+  }
 
   async function lookup(domain: string): Promise<Entry> {
     for (const template of sources) {
@@ -84,14 +130,15 @@ export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps = {
           headers: { accept: "image/*" },
         });
         if (!res.ok) continue;
-        const contentType = res.headers.get("content-type") ?? "";
-        if (!contentType.startsWith("image/")) continue;
-        const declared = Number(res.headers.get("content-length") ?? 0);
-        if (declared > MAX_BYTES) continue;
-        const body = Buffer.from(await res.arrayBuffer());
-        // a zero-byte or absurd body is a provider saying "no" in a way that
+        // the type is matched against the allowlist, and the ALLOWLIST's value
+        // is what we later send — never the provider's own string
+        const contentType = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+        if (!ALLOWED_TYPES.has(contentType)) continue;
+        if (Number(res.headers.get("content-length") ?? 0) > MAX_BYTES) continue;
+        // a zero-byte or oversized body is a provider saying "no" in a way that
         // isn't a 404
-        if (!body.length || body.length > MAX_BYTES) continue;
+        const body = await readCapped(res);
+        if (!body) continue;
         return { body, contentType, expires: Date.now() + HIT_TTL_MS };
       } catch {
         // timeout, DNS, TLS, aborted — try the next source
@@ -108,18 +155,35 @@ export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps = {
       if (!isLogoDomain(domain)) return reply.code(400).send({ error: "not a domain" });
 
       const hit = cache.get(domain);
-      const entry = hit && hit.expires > Date.now() ? hit : await lookup(domain);
-      if (entry !== hit) remember(domain, entry);
+      let entry: Entry;
+      if (hit && hit.expires > Date.now()) {
+        entry = hit;
+      } else {
+        let pending = inFlight.get(domain);
+        if (!pending) {
+          pending = lookup(domain).finally(() => inFlight.delete(domain));
+          inFlight.set(domain, pending);
+        }
+        entry = await pending;
+        if (cache.get(domain) !== entry) remember(domain, entry);
+      }
 
       if (!entry.body) {
         // 404 is the app's cue to draw the monogram instead — and it is cached
         // by the client too, so a company with no logo costs one request ever
-        return reply.code(404).header("cache-control", "public, max-age=21600").send();
+        return reply
+          .code(404)
+          .header("cache-control", "public, max-age=21600")
+          .header("x-content-type-options", "nosniff")
+          .send();
       }
       return reply
         .code(200)
         .header("content-type", entry.contentType)
         .header("cache-control", "public, max-age=2592000, immutable")
+        // belt and braces beside the allowlist: never let a browser re-decide
+        // what these bytes are
+        .header("x-content-type-options", "nosniff")
         .send(entry.body);
     },
   );

@@ -13,16 +13,26 @@ import { isLogoDomain } from "./logo-routes";
 const PNG = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
 
 /** A stub provider chain: records every URL asked for, answers from a table. */
-function stubFetch(table: Record<string, { status: number; type?: string; body?: Buffer }>) {
+function stubFetch(table: Record<string, { status: number; type?: string; body?: Buffer; noLength?: boolean }>) {
   const asked: string[] = [];
   const impl = (async (input: string | URL | Request) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     asked.push(url);
     const hit = table[url] ?? { status: 404 };
-    return new Response(hit.status === 200 ? (hit.body ?? PNG) : null, {
-      status: hit.status,
-      headers: hit.status === 200 ? { "content-type": hit.type ?? "image/png" } : {},
-    });
+    if (hit.status !== 200) return new Response(null, { status: hit.status });
+    const bytes = hit.body ?? PNG;
+    const headers: Record<string, string> = { "content-type": hit.type ?? "image/png" };
+    // a provider that streams without declaring a length is the case the
+    // size cap has to survive
+    const body = hit.noLength
+      ? new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new Uint8Array(bytes));
+            controller.close();
+          },
+        })
+      : bytes;
+    return new Response(body as BodyInit, { status: 200, headers });
   }) as unknown as typeof fetch;
   return { impl, asked };
 }
@@ -149,5 +159,95 @@ describe("GET /api/logo/:domain", () => {
     await build(impl);
     const res = await app.inject({ method: "GET", url: "/api/logo/broken.example" });
     expect(res.statusCode).toBe(404);
+  });
+});
+
+describe("GET /api/logo/:domain — what it will and won't serve", () => {
+  let home: string;
+  let app: FastifyInstance;
+  const saved: Record<string, string | undefined> = {};
+  const clear = (k: string) => {
+    saved[k] = process.env[k];
+    delete process.env[k];
+  };
+
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), "pipeline-logo2-"));
+    clear("DATABASE_URL");
+    clear("PGLITE_DIR");
+    process.env.PIPELINE_HOME = home;
+    process.env.LOGO_SOURCES = SOURCES.join(",");
+  });
+
+  afterEach(async () => {
+    await app?.close();
+    rmSync(home, { recursive: true, force: true });
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    delete process.env.LOGO_SOURCES;
+  });
+
+  const build = async (fetchImpl: typeof fetch) => {
+    app = await buildServer({ local: true, logoFetch: fetchImpl });
+    await app.ready();
+    return app;
+  };
+
+  it("refuses SVG — it would be scriptable code served from our own origin", async () => {
+    const { impl } = stubFetch({
+      "https://first.example/evil.com": { status: 200, type: "image/svg+xml", body: Buffer.from("<svg onload=alert(1)/>") },
+    });
+    await build(impl);
+    const res = await app.inject({ method: "GET", url: "/api/logo/evil.com" });
+    expect(res.statusCode).toBe(404);
+  });
+
+  it("serves an allowlisted type and forbids the browser re-deciding what it is", async () => {
+    const { impl } = stubFetch({ "https://first.example/stripe.com": { status: 200, type: "image/png" } });
+    await build(impl);
+    const res = await app.inject({ method: "GET", url: "/api/logo/stripe.com" });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["x-content-type-options"]).toBe("nosniff");
+  });
+
+  it("sends the allowlisted type, not the provider's own string", async () => {
+    const { impl } = stubFetch({ "https://first.example/stripe.com": { status: 200, type: "image/png; charset=utf-8" } });
+    await build(impl);
+    const res = await app.inject({ method: "GET", url: "/api/logo/stripe.com" });
+    expect(res.headers["content-type"]).toBe("image/png");
+  });
+
+  it("nosniff rides the 404 too", async () => {
+    const { impl } = stubFetch({});
+    await build(impl);
+    const res = await app.inject({ method: "GET", url: "/api/logo/nowhere.example" });
+    expect(res.headers["x-content-type-options"]).toBe("nosniff");
+  });
+
+  it("stops reading a provider that streams more than the cap with no length", async () => {
+    const huge = Buffer.alloc(300 * 1024, 1);
+    const { impl } = stubFetch({ "https://first.example/big.example": { status: 200, noLength: true, body: huge } });
+    await build(impl);
+    const res = await app.inject({ method: "GET", url: "/api/logo/big.example" });
+    expect(res.statusCode).toBe(404);
+  });
+
+  it("accepts a streamed body that is within the cap", async () => {
+    const { impl } = stubFetch({ "https://first.example/ok.example": { status: 200, noLength: true } });
+    await build(impl);
+    const res = await app.inject({ method: "GET", url: "/api/logo/ok.example" });
+    expect(res.statusCode).toBe(200);
+  });
+
+  it("makes one trip to the providers when a whole board asks at once", async () => {
+    const { impl, asked } = stubFetch({ "https://first.example/stripe.com": { status: 200 } });
+    await build(impl);
+    const all = await Promise.all(
+      Array.from({ length: 12 }, () => app.inject({ method: "GET", url: "/api/logo/stripe.com" })),
+    );
+    expect(all.every((r) => r.statusCode === 200)).toBe(true);
+    expect(asked).toEqual(["https://first.example/stripe.com"]);
   });
 });

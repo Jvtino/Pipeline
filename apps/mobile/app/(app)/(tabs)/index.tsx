@@ -32,6 +32,7 @@ import {
   TimelineWell,
 } from "../../../src/ui/desktop";
 import { color, space, statusLabel, text } from "../../../src/ui/theme";
+import { emblemDomain } from "../../../src/lib/emblem";
 
 const openUrl = (url: string) => void Linking.openURL(url).catch(() => {});
 
@@ -135,12 +136,13 @@ export default function BoardScreen() {
             </View>
           )
         }
-        renderItem={(g, { dragging }) => (
+        renderItem={(g, { dragging, move, canMove }) => (
           <CompanyCard
             group={g}
             compact={columns > 1}
             dragging={dragging}
             arranging={arranging}
+            onMove={canMove ? move : undefined}
             open={openCompany === orderKey(g)}
             onOpen={() => setOpenCompany(orderKey(g))}
           />
@@ -227,7 +229,7 @@ function RoleHistoryIsland({
     <RoleIsland
       visible
       company={company}
-      domain={app.companyDomain}
+      domain={emblemDomain(app)}
       role={app.role}
       status={app.status}
       statusLabel={statusLabel[app.status]}
@@ -295,7 +297,7 @@ function CompanyIsland({
     <RoleIsland
       visible
       company={group.company}
-      domain={group.domain}
+      domain={emblemDomain(group.applications[0])}
       role={apps.length === 1 ? "1 position" : `${apps.length} positions`}
       footer={first ? `First seen ${formatDate(first)} · last activity ${formatDate(last)}` : undefined}
       onClose={onClose}
@@ -322,6 +324,7 @@ function CompanyCard({
   compact,
   dragging,
   arranging,
+  onMove,
   open,
   onOpen,
 }: {
@@ -333,6 +336,9 @@ function CompanyCard({
   dragging?: boolean;
   /** Whether holding a card picks it up right now (off while filtering). */
   arranging?: boolean;
+  /** Shift this card one place. Present only while the board is arrangeable —
+   *  it is what makes rearranging possible without the drag gesture. */
+  onMove?: (delta: -1 | 1) => void;
   /** True while this company's island is the one open. */
   open?: boolean;
   onOpen: () => void;
@@ -350,10 +356,24 @@ function CompanyCard({
       <Pressable
         onPress={onOpen}
         accessibilityRole="button"
-        accessibilityLabel={
-          `${group.company}, ${count === 1 ? "1 position" : `${count} positions`}. Open its positions.` +
-          (arranging ? " Hold and drag to move this card." : "")
+        accessibilityLabel={`${group.company}, ${count === 1 ? "1 position" : `${count} positions`}. Open its positions.`}
+        // A hold-and-drag can't be performed under a screen reader, where a
+        // touch moves focus rather than grabbing. The same rearranging is
+        // offered as actions instead, so the hint is never a promise the user
+        // can't act on.
+        accessibilityHint={onMove ? "Hold and drag to move this card, or use the actions to move it one place." : undefined}
+        accessibilityActions={
+          onMove
+            ? [
+                { name: "moveUp", label: "Move earlier" },
+                { name: "moveDown", label: "Move later" },
+              ]
+            : undefined
         }
+        onAccessibilityAction={(e) => {
+          if (e.nativeEvent.actionName === "moveUp") onMove?.(-1);
+          if (e.nativeEvent.actionName === "moveDown") onMove?.(1);
+        }}
         {...holdProps}
         // desktop .chead: 15px/16px padding, 12px gap
         style={
@@ -364,7 +384,7 @@ function CompanyCard({
       >
         {/* narrow: mark and status dots share the top line, name goes beneath */}
         <View style={compact ? { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" } : undefined}>
-          <Avatar company={group.company} domain={group.domain} size={compact ? 36 : 40} ring={headline} />
+          <Avatar company={group.company} domain={emblemDomain(group.applications[0])} size={compact ? 36 : 40} ring={headline} />
           {compact ? <SummaryDots statuses={distinct} /> : null}
         </View>
         <View style={compact ? undefined : { flex: 1 }}>

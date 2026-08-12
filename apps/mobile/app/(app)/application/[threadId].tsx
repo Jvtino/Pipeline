@@ -17,6 +17,7 @@ import { FactRow, StatusLine, TimelineNote, TimelineRail, TimelineRows, Timeline
 import { StatusMenu, StatusPillButton } from "../../../src/ui/statusmenu";
 import { toast } from "../../../src/ui/toast";
 import { accent, color, space, statusColor, statusLabel, text } from "../../../src/ui/theme";
+import { emblemDomain } from "../../../src/lib/emblem";
 
 const open = (url: string) => void Linking.openURL(url).catch(() => {});
 
@@ -52,7 +53,7 @@ export default function ApplicationDetail() {
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xxl }}>
         <InterviewSoonBanner app={app} />
         <Panel style={{ flexDirection: "row", alignItems: "center", gap: space.lg }}>
-          <Avatar company={app.company} domain={app.companyDomain} size={52} ring={app.status} />
+          <Avatar company={app.company} domain={emblemDomain(app)} size={52} ring={app.status} />
           <View style={{ flex: 1, gap: space.xs }}>
             <Text style={[text.title]} numberOfLines={2}>
               {app.role}

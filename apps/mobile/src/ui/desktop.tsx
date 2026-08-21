@@ -455,7 +455,14 @@ export function RoleIsland({
   // The desktop caps its island at `min(510px, 100vh - 142px)`. On a phone the
   // same idea, in phone proportions: take most of the screen, leaving enough
   // board visible above and below to show it IS an overlay.
-  const maxHeight = Math.max(280, screenH - insets.top - insets.bottom - 108);
+  // The desktop caps its island at `min(510px, 100vh - 142px)` because it sits
+  // on a wide window with plenty around it. A phone has no "around it": a panel
+  // that stops two-thirds up leaves a band of dimmed board doing nothing. So it
+  // takes nearly the whole screen, and takes a generous share of it even when
+  // the record is short — a floor as well as a ceiling.
+  const available = screenH - insets.top - insets.bottom;
+  const maxHeight = Math.max(280, available - 56);
+  const minHeight = Math.min(maxHeight, Math.round(available * 0.74));
 
   useEffect(() => {
     if (!visible) return;
@@ -476,7 +483,7 @@ export function RoleIsland({
           only dimmed. RN has no cheap backdrop blur, so the scrim carries a
           little more of the separation than the desktop's .30 does. */}
       <Pressable
-        style={[styles.islandScrim, { paddingTop: insets.top + 56, paddingBottom: insets.bottom + 14 }]}
+        style={[styles.islandScrim, { paddingTop: insets.top + 22, paddingBottom: insets.bottom + 18 }]}
         onPress={onClose}
         accessibilityRole="button"
         accessibilityLabel="Dismiss"
@@ -486,6 +493,7 @@ export function RoleIsland({
             styles.island,
             {
               maxHeight,
+              minHeight,
               opacity: enter,
               transform: [
                 { translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [-12, 0] }) },
@@ -495,7 +503,7 @@ export function RoleIsland({
           ]}
         >
           {/* swallow taps on the island itself — only the scrim closes */}
-          <Pressable onPress={() => {}} style={{ flexShrink: 1 }}>
+          <Pressable onPress={() => {}} style={{ flexGrow: 1, flexShrink: 1 }}>
             {/* desktop `.detail-hero` */}
             <View style={styles.islandHero}>
               {onBack ? (
@@ -540,20 +548,23 @@ export function RoleIsland({
               </View>
             ) : null}
             {/* desktop `.app-island-body` — scrolls if the history is long */}
-            <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={styles.islandBody}>
+            <ScrollView style={{ flexGrow: 1, flexShrink: 1 }} contentContainerStyle={styles.islandBody}>
               {children}
-              {onOpenDetail ? (
-                <Pressable
-                  onPress={onOpenDetail}
-                  accessibilityRole="button"
-                  accessibilityLabel="Open full details"
-                  hitSlop={8}
-                  style={styles.tlOpenHit}
-                >
-                  <Text style={styles.tlOpen}>Open full details ›</Text>
-                </Pressable>
-              ) : null}
             </ScrollView>
+            {/* Pinned to the bottom rather than trailing the content: the panel
+                is taller than most records need, and a link floating in the
+                middle of the leftover space reads as unfinished. Down here the
+                height looks deliberate and the tap lands under the thumb. */}
+            {onOpenDetail ? (
+              <Pressable
+                onPress={onOpenDetail}
+                accessibilityRole="button"
+                accessibilityLabel="Open full details"
+                style={({ pressed }) => [styles.islandFoot, pressed && { opacity: 0.7 }]}
+              >
+                <Text style={styles.tlOpen}>Open full details ›</Text>
+              </Pressable>
+            ) : null}
           </Pressable>
         </Animated.View>
       </Pressable>
@@ -999,7 +1010,15 @@ const styles = StyleSheet.create({
   islandRole: { color: color.textDim, fontSize: 13.5, fontWeight: "600", marginTop: 4, lineHeight: 18 },
   islandMeta: { paddingHorizontal: 18, paddingTop: 12, gap: 7 },
   islandFooter: { color: color.textFaint, fontSize: 11.5, lineHeight: 16 },
-  islandBody: { paddingHorizontal: 18, paddingBottom: 18, paddingTop: 12 },
+  islandBody: { paddingHorizontal: 18, paddingBottom: 14, paddingTop: 12 },
+  islandFoot: {
+    borderTopWidth: 1,
+    borderTopColor: color.border,
+    paddingHorizontal: 18,
+    // the 44pt minimum, with the bottom of the panel under it
+    minHeight: 48,
+    justifyContent: "center",
+  },
   // desktop .iconbtn: 32px square, 10px radius
   iconBtn: {
     width: 32,

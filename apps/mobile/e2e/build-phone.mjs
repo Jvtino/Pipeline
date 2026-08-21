@@ -87,6 +87,7 @@ export function buildPhone(demoHtml = readFileSync(join(OUT, "pipeline-demo.html
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
+  html, body { overflow-x: hidden; }
   body {
     margin: 0; min-height: 100vh;
     background: radial-gradient(1200px 600px at 50% -10%, #16202f 0%, #0a0d13 55%, #06080c 100%);
@@ -105,7 +106,13 @@ export function buildPhone(demoHtml = readFileSync(join(OUT, "pipeline-demo.html
   .picker button[aria-pressed="true"] { color: #fff; background: #2f81f7; border-color: #2f81f7; }
   .picker button:focus-visible { outline: 2px solid #4f9cff; outline-offset: 2px; }
 
-  .phone { position: relative; padding: 11px; border-radius: calc(var(--r) + 11px);
+  /* The handset is drawn at TRUE size and then scaled to fit the window. The
+     app inside keeps its exact device width in CSS pixels either way, so it
+     always lays out as that phone — a narrow window shrinks the picture, never
+     the device. Without this a small window clipped the phone and the board
+     laid itself out for whatever width survived. */
+  .stage { display: flex; justify-content: center; width: 100%; }
+  .phone { position: relative; padding: 11px; transform-origin: top center; border-radius: calc(var(--r) + 11px);
     background: linear-gradient(160deg, #3a4150, #171c25 40%, #2b313c);
     box-shadow: 0 40px 90px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.07) inset; }
   .screen { position: relative; width: var(--w); height: var(--h); border-radius: var(--r);
@@ -142,6 +149,7 @@ export function buildPhone(demoHtml = readFileSync(join(OUT, "pipeline-demo.html
 
 <div class="picker" role="group" aria-label="Device"></div>
 
+<div class="stage" id="stage">
 <div class="phone" id="phone">
   <div class="screen" id="screen">
     <div class="statusbar" id="statusbar">
@@ -156,6 +164,7 @@ export function buildPhone(demoHtml = readFileSync(join(OUT, "pipeline-demo.html
     <div class="home" id="home"><span></span></div>
   </div>
 </div>
+</div>
 
 <p class="note">A browser engine, not a phone: <b>real layout at real sizes</b>, but nothing here shows how scrolling or the drag gesture feel under an actual thumb. Rearranging the board needs a touch — use a touchscreen, or your browser's device-emulation mode.</p>
 
@@ -165,7 +174,25 @@ export function buildPhone(demoHtml = readFileSync(join(OUT, "pipeline-demo.html
   const app = document.getElementById("app");
   const picker = document.querySelector(".picker");
 
+  const stage = document.getElementById("stage");
+  let current = null;
+
+  /** Scale the drawn handset so the whole of it is always visible. */
+  function fit() {
+    if (!current) return;
+    const outerW = current.w + 22;
+    const outerH = current.h + 22;
+    const roomW = Math.min(window.innerWidth - 32, 820);
+    const roomH = window.innerHeight - 210;
+    const scale = Math.min(1, roomW / outerW, roomH / outerH);
+    phone.style.transform = scale < 1 ? "scale(" + scale + ")" : "";
+    // the stage reserves the SCALED height, so the note below never overlaps
+    stage.style.height = Math.ceil(outerH * scale) + "px";
+  }
+  addEventListener("resize", fit);
+
   function show(d) {
+    current = d;
     phone.style.setProperty("--w", d.w + "px");
     phone.style.setProperty("--h", d.h + "px");
     phone.style.setProperty("--r", d.radius + "px");
@@ -178,6 +205,7 @@ export function buildPhone(demoHtml = readFileSync(join(OUT, "pipeline-demo.html
     document.getElementById("home").style.display = d.bottom ? "flex" : "none";
     document.getElementById("statusbar").className = "statusbar" + (d.top < 40 ? " compact" : "");
     for (const b of picker.children) b.setAttribute("aria-pressed", String(b.dataset.id === d.id));
+    fit();
     // reloaded so the app lays out for the new size from a clean start
     app.src = location.pathname + "?app=1&d=" + d.id;
   }

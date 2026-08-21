@@ -107,7 +107,7 @@ function DevSignIn() {
     return (
       <AuthShell
         title="Try the demo"
-        subtitle="A sample inbox with nine fictional applications, ready to explore. Nothing here touches real email."
+        subtitle="A sample inbox with a hundred fictional applications, ready to explore. Nothing here touches real email."
         footer={
           <Text style={[text.faint, { textAlign: "center" }]}>
             In the real app this screen offers email and password, plus Google, Microsoft and Apple sign-in.

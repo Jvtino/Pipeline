@@ -273,6 +273,15 @@ function RoleHistoryIsland({
   );
 }
 
+/** "Aug 22, 2026 at 14:30" when the record carries an interview, otherwise
+ *  nothing. Never a guess — a row with no date shows no date line. */
+function interviewLine(a: Application): string | undefined {
+  const when = a.enrichment?.interviewDateTime;
+  if (!when) return undefined;
+  const parsed = parseInterview(when);
+  return formatDate(when) + (parsed?.time ? ` at ${parsed.time}` : "");
+}
+
 /** The company's island: every position it has, and nothing else. This is what
  *  a card used to hold — moved off the board so a card can be the company and
  *  only the company, and given the full width of the island so a job title has
@@ -311,6 +320,8 @@ function CompanyIsland({
             status={a.status}
             statusLabel={statusLabel[a.status]}
             age={relativeAge(a.lastActivity)}
+            interview={interviewLine(a)}
+            excerpt={a.snippet || undefined}
             onPress={() => onOpenRole(a.threadId)}
           />
         ))}

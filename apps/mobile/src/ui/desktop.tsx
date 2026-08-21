@@ -219,20 +219,30 @@ export function Chevron({ open }: { open?: boolean }) {
 }
 
 /** One position inside a company's island — the desktop's `.role` row, given
- *  the island's full width instead of half a card's. The stage and the age
- *  share a line under the title, because at this width the title deserves the
- *  whole first line and a truncated job title is useless. */
+ *  the island's full width instead of half a card's.
+ *
+ *  It carries more than the title because the island has the room and because
+ *  "why is it at this stage" is the question the row raises: the last thing the
+ *  employer said, quoted in the desktop's recessed excerpt, and the interview
+ *  date when there is one. Both are omitted when absent rather than padded
+ *  around — a row for a position nobody has replied to is simply shorter. */
 export function PositionRow({
   role,
   status,
   statusLabel,
   age,
+  interview,
+  excerpt,
   onPress,
 }: {
   role: string;
   status: Status;
   statusLabel: string;
   age: string;
+  /** e.g. "Aug 22, 2026 at 14:30" — only when the record actually has one. */
+  interview?: string;
+  /** The latest message, in the employer's own words. */
+  excerpt?: string;
   onPress: () => void;
 }) {
   return (
@@ -242,16 +252,33 @@ export function PositionRow({
       accessibilityLabel={`${role}, ${statusLabel}, last activity ${age}. Open its history.`}
       style={({ pressed }) => [styles.positionRow, pressed && { backgroundColor: "rgba(255,255,255,0.035)" }]}
     >
-      <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: statusColor[status] }} />
-      <View style={{ flex: 1 }}>
-        <Text style={styles.positionTitle} numberOfLines={2}>
-          {role}
-        </Text>
-        <Text style={styles.positionMeta} numberOfLines={1}>
-          {statusLabel} · {age}
-        </Text>
+      <View style={styles.positionHead}>
+        <View style={[styles.positionDot, { backgroundColor: statusColor[status] }]} />
+        <View style={{ flex: 1 }}>
+          <Text style={styles.positionTitle} numberOfLines={2}>
+            {role}
+          </Text>
+          <Text style={styles.positionMeta} numberOfLines={1}>
+            {statusLabel} · {age}
+          </Text>
+        </View>
+        <Chevron />
       </View>
-      <Chevron />
+      {interview ? (
+        <Text style={styles.positionWhen} numberOfLines={1}>
+          Interview {interview}
+        </Text>
+      ) : null}
+      {excerpt ? (
+        // The well is a View and the clamp is on the Text inside it. With the
+        // padding and border on the clamped element itself, the box ends up a
+        // line taller than the clamp and a third line leaks out, cut in half.
+        <View style={styles.positionExcerptBox}>
+          <Text style={styles.positionExcerpt} numberOfLines={2}>
+            {excerpt}
+          </Text>
+        </View>
+      ) : null}
     </Pressable>
   );
 }
@@ -455,7 +482,15 @@ export function RoleIsland({
   // The desktop caps its island at `min(510px, 100vh - 142px)`. On a phone the
   // same idea, in phone proportions: take most of the screen, leaving enough
   // board visible above and below to show it IS an overlay.
-  const maxHeight = Math.max(280, screenH - insets.top - insets.bottom - 108);
+  // The desktop caps its island at `min(510px, 100vh - 142px)` because it sits
+  // on a wide window with room around it; a phone has no "around it", so the
+  // ceiling here is nearly the whole screen.
+  //
+  // There is deliberately NO floor. A floor is what produced a panel with a
+  // third of itself empty: height reserved that the content could not fill.
+  // The rows carry real detail instead, so a record with something to say
+  // reaches the ceiling on its own and one with little to say stays small.
+  const maxHeight = Math.max(280, screenH - insets.top - insets.bottom - 56);
 
   useEffect(() => {
     if (!visible) return;
@@ -476,7 +511,7 @@ export function RoleIsland({
           only dimmed. RN has no cheap backdrop blur, so the scrim carries a
           little more of the separation than the desktop's .30 does. */}
       <Pressable
-        style={[styles.islandScrim, { paddingTop: insets.top + 56, paddingBottom: insets.bottom + 14 }]}
+        style={[styles.islandScrim, { paddingTop: insets.top + 22, paddingBottom: insets.bottom + 18 }]}
         onPress={onClose}
         accessibilityRole="button"
         accessibilityLabel="Dismiss"
@@ -542,18 +577,21 @@ export function RoleIsland({
             {/* desktop `.app-island-body` — scrolls if the history is long */}
             <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={styles.islandBody}>
               {children}
-              {onOpenDetail ? (
-                <Pressable
-                  onPress={onOpenDetail}
-                  accessibilityRole="button"
-                  accessibilityLabel="Open full details"
-                  hitSlop={8}
-                  style={styles.tlOpenHit}
-                >
-                  <Text style={styles.tlOpen}>Open full details ›</Text>
-                </Pressable>
-              ) : null}
             </ScrollView>
+            {/* Pinned to the bottom rather than trailing the content: the panel
+                is taller than most records need, and a link floating in the
+                middle of the leftover space reads as unfinished. Down here the
+                height looks deliberate and the tap lands under the thumb. */}
+            {onOpenDetail ? (
+              <Pressable
+                onPress={onOpenDetail}
+                accessibilityRole="button"
+                accessibilityLabel="Open full details"
+                style={({ pressed }) => [styles.islandFoot, pressed && { opacity: 0.7 }]}
+              >
+                <Text style={styles.tlOpen}>Open full details ›</Text>
+              </Pressable>
+            ) : null}
           </Pressable>
         </Animated.View>
       </Pressable>
@@ -860,17 +898,31 @@ const styles = StyleSheet.create({
 
   chev: { color: color.textFaint, fontSize: 18, lineHeight: 20 },
   positionRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 11,
     // the desktop's 48px role rhythm as a floor, never a cap
     minHeight: 52,
-    paddingVertical: 8,
+    paddingVertical: 9,
     paddingHorizontal: 10,
     borderRadius: 11,
+    gap: 7,
   },
+  positionHead: { flexDirection: "row", alignItems: "center", gap: 11 },
+  positionDot: { width: 9, height: 9, borderRadius: 4.5 },
   positionTitle: { color: color.text, fontSize: 14.5, fontWeight: "600" },
   positionMeta: { color: color.textFaint, fontSize: 11.5, marginTop: 2 },
+  // aligned under the title, past the dot, so the block reads as one thing
+  positionWhen: { color: accent.tag, fontSize: 11.5, fontWeight: "600", marginLeft: 20 },
+  // the desktop's `.review-excerpt`, at row scale
+  positionExcerptBox: {
+    marginLeft: 20,
+    backgroundColor: "rgba(255,255,255,0.03)",
+    borderWidth: 1,
+    borderColor: color.border,
+    borderRadius: 9,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    overflow: "hidden",
+  },
+  positionExcerpt: { color: color.textDim, fontSize: 12, lineHeight: 17 },
 
   secLabel: {
     color: color.textDim,
@@ -999,7 +1051,15 @@ const styles = StyleSheet.create({
   islandRole: { color: color.textDim, fontSize: 13.5, fontWeight: "600", marginTop: 4, lineHeight: 18 },
   islandMeta: { paddingHorizontal: 18, paddingTop: 12, gap: 7 },
   islandFooter: { color: color.textFaint, fontSize: 11.5, lineHeight: 16 },
-  islandBody: { paddingHorizontal: 18, paddingBottom: 18, paddingTop: 12 },
+  islandBody: { paddingHorizontal: 18, paddingBottom: 14, paddingTop: 12 },
+  islandFoot: {
+    borderTopWidth: 1,
+    borderTopColor: color.border,
+    paddingHorizontal: 18,
+    // the 44pt minimum, with the bottom of the panel under it
+    minHeight: 48,
+    justifyContent: "center",
+  },
   // desktop .iconbtn: 32px square, 10px radius
   iconBtn: {
     width: 32,
